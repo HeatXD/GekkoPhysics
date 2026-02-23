@@ -92,6 +92,32 @@ namespace GekkoPhysics {
 		return shape_id;
 	}
 
+	Identifier World::AddSphere(Identifier group_id, Vec3 center, Unit radius) {
+		Identifier sid = AddShape(group_id, Shape::Sphere);
+		Sphere& s = _spheres.get(_shapes.get(sid).shape_type_id);
+		s.center = center;
+		s.radius = radius;
+		return sid;
+	}
+
+	Identifier World::AddOBB(Identifier group_id, Vec3 center, Vec3 half_extents, Mat3 rotation) {
+		Identifier sid = AddShape(group_id, Shape::OBB);
+		OBB& o = _obbs.get(_shapes.get(sid).shape_type_id);
+		o.center = center;
+		o.half_extents = half_extents;
+		o.rotation = rotation;
+		return sid;
+	}
+
+	Identifier World::AddCapsule(Identifier group_id, Vec3 start, Vec3 end, Unit radius) {
+		Identifier sid = AddShape(group_id, Shape::Capsule);
+		Capsule& c = _capsules.get(_shapes.get(sid).shape_type_id);
+		c.start = start;
+		c.end = end;
+		c.radius = radius;
+		return sid;
+	}
+
 	void World::RemoveBody(Identifier id) {
 		// when removing a body also remove all its links, shapegroups and shapes
 		if (!_bodies.contains(id)) return;
@@ -198,6 +224,8 @@ namespace GekkoPhysics {
 		_spheres.save(stream);
 		_capsules.save(stream);
 
+		save_vec(_contacts, stream);
+
 		stream.write_chunk(&_origin, sizeof(Vec3));
 		stream.write_chunk(&_up, sizeof(Vec3));
 		stream.write_chunk(&_update_rate, sizeof(Unit));
@@ -214,6 +242,8 @@ namespace GekkoPhysics {
 		_obbs.load(stream);
 		_spheres.load(stream);
 		_capsules.load(stream);
+
+		load_vec(_contacts, stream);
 
 		uint32_t chunk_size = 0;
 

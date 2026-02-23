@@ -1047,12 +1047,9 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
         // Shape centers at local origin, radius set
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
 
@@ -1077,11 +1074,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{1};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{1};
+        world.AddSphere(g1, Vec3(), Unit{1});
+        world.AddSphere(g2, Vec3(), Unit{1});
 
         world.Update();
 
@@ -1105,11 +1099,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
 
@@ -1132,11 +1123,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 2;
         world.GetShapeGroup(g2).mask = 2;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{5};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{5};
+        world.AddSphere(g1, Vec3(), Unit{5});
+        world.AddSphere(g2, Vec3(), Unit{5});
 
         world.Update();
 
@@ -1155,13 +1143,9 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
         // local offsets within same body
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{5};
-        world.GetSphere(world.GetShape(s2).shape_type_id).center = Vec3(Unit{1}, Unit{0}, Unit{0});
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{5};
+        world.AddSphere(g1, Vec3(), Unit{5});
+        world.AddSphere(g2, Vec3(Unit{1}, Unit{0}, Unit{0}), Unit{5});
 
         world.Update();
 
@@ -1183,11 +1167,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
         CHECK(world.GetContacts().size() == 1);
@@ -1213,13 +1194,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g2).layer = 1;
         world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::OBB);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{1};
-
-        auto& obb = world.GetOBB(world.GetShape(s2).shape_type_id);
-        obb.half_extents = Vec3(Unit{2}, Unit{2}, Unit{2});
+        world.AddSphere(g1, Vec3(), Unit{1});
+        world.AddOBB(g2, Vec3(), Vec3(Unit{2}, Unit{2}, Unit{2}));
 
         world.Update();
 
@@ -1242,14 +1218,9 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
         world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
         // Local offset of 1 unit along X for each
-        world.GetSphere(world.GetShape(s1).shape_type_id).center = Vec3(Unit{1}, Unit{0}, Unit{0});
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{1};
-        world.GetSphere(world.GetShape(s2).shape_type_id).center = Vec3(Unit{-1}, Unit{0}, Unit{0});
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{1};
+        world.AddSphere(g1, Vec3(Unit{1}, Unit{0}, Unit{0}), Unit{1});
+        world.AddSphere(g2, Vec3(Unit{-1}, Unit{0}, Unit{0}), Unit{1});
 
         // World positions: sphere1 at (1,0,0), sphere2 at (4,0,0). Distance=3, sum_r=2 => no contact
         world.Update();
@@ -1279,13 +1250,9 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
         world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-
         // Sphere 1 at local (2,0,0), after 90Z rotation -> world (0,2,0)
-        world.GetSphere(world.GetShape(s1).shape_type_id).center = Vec3(Unit{2}, Unit{0}, Unit{0});
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{1};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{1};
+        world.AddSphere(g1, Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
+        world.AddSphere(g2, Vec3(), Unit{1});
 
         // World: s1 at (0,2,0), s2 at (0,3,0). Distance=1, sum_r=2 => depth=1
         world.Update();
@@ -1308,12 +1275,8 @@ TEST_SUITE("Collision Pipeline") {
         world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
         world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::OBB);
-
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        auto& obb = world.GetOBB(world.GetShape(s2).shape_type_id);
-        obb.half_extents = Vec3(Unit{3}, Unit{1}, Unit{1});
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddOBB(g2, Vec3(), Vec3(Unit{3}, Unit{1}, Unit{1}));
         // OBB local rotation is identity, body rotation rotates it
 
         // World OBB at (4,0,0), rotated 90Y: projects 1 along world X from center
@@ -1350,8 +1313,7 @@ TEST_SUITE("Integration") {
             world.GetShapeGroup(gid).layer = 1;
             world.GetShapeGroup(gid).mask = 1;
 
-            auto sid = world.AddShape(gid, Shape::Sphere);
-            world.GetSphere(world.GetShape(sid).shape_type_id).radius = Unit{2};
+            world.AddSphere(gid, Vec3(), Unit{2});
         }
 
         const int M = 100;
@@ -1383,8 +1345,7 @@ TEST_SUITE("Integration") {
         auto ga = world.AddShapeGroup(ba);
         world.GetShapeGroup(ga).layer = 1;
         world.GetShapeGroup(ga).mask = 1;
-        auto sa = world.AddShape(ga, Shape::Sphere);
-        world.GetSphere(world.GetShape(sa).shape_type_id).radius = Unit{2};
+        world.AddSphere(ga, Vec3(), Unit{2});
 
         // Body B: OBB at (3,0,0)
         auto bb = world.CreateBody();
@@ -1392,9 +1353,7 @@ TEST_SUITE("Integration") {
         auto gb = world.AddShapeGroup(bb);
         world.GetShapeGroup(gb).layer = 1;
         world.GetShapeGroup(gb).mask = 1;
-        auto sb = world.AddShape(gb, Shape::OBB);
-        auto& obb = world.GetOBB(world.GetShape(sb).shape_type_id);
-        obb.half_extents = Vec3(Unit{2}, Unit{2}, Unit{2});
+        world.AddOBB(gb, Vec3(), Vec3(Unit{2}, Unit{2}, Unit{2}));
 
         // Body C: capsule at (0,0,3)
         auto bc = world.CreateBody();
@@ -1402,11 +1361,7 @@ TEST_SUITE("Integration") {
         auto gc = world.AddShapeGroup(bc);
         world.GetShapeGroup(gc).layer = 1;
         world.GetShapeGroup(gc).mask = 1;
-        auto sc = world.AddShape(gc, Shape::Capsule);
-        auto& cap = world.GetCapsule(world.GetShape(sc).shape_type_id);
-        cap.start = Vec3(Unit{-2}, Unit{0}, Unit{0});
-        cap.end = Vec3(Unit{2}, Unit{0}, Unit{0});
-        cap.radius = Unit{1};
+        world.AddCapsule(gc, Vec3(Unit{-2}, Unit{0}, Unit{0}), Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
 
         world.Update();
         uint32_t contacts_before = world.GetContacts().size();
@@ -1467,23 +1422,16 @@ TEST_SUITE("Integration") {
             default: type = Shape::Capsule; break;
             }
 
-            auto sid = world.AddShape(gid, type);
             switch (type) {
             case Shape::Sphere:
-                world.GetSphere(world.GetShape(sid).shape_type_id).radius = Unit{1};
+                world.AddSphere(gid, Vec3(), Unit{1});
                 break;
-            case Shape::OBB: {
-                auto& o = world.GetOBB(world.GetShape(sid).shape_type_id);
-                o.half_extents = Vec3(Unit{1}, Unit{1}, Unit{1});
+            case Shape::OBB:
+                world.AddOBB(gid, Vec3(), Vec3(Unit{1}, Unit{1}, Unit{1}));
                 break;
-            }
-            case Shape::Capsule: {
-                auto& c = world.GetCapsule(world.GetShape(sid).shape_type_id);
-                c.start = Vec3(Unit{0}, Unit{-1}, Unit{0});
-                c.end = Vec3(Unit{0}, Unit{1}, Unit{0});
-                c.radius = Unit{1};
+            case Shape::Capsule:
+                world.AddCapsule(gid, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1});
                 break;
-            }
             default: break;
             }
         }
@@ -1619,8 +1567,7 @@ static void MakeSingleSphereWorld(World& world, MockDebugDraw& dd) {
     auto g = world.AddShapeGroup(b);
     world.GetShapeGroup(g).layer = 1;
     world.GetShapeGroup(g).mask = 1;
-    auto s = world.AddShape(g, Shape::Sphere);
-    world.GetSphere(world.GetShape(s).shape_type_id).radius = Unit{2};
+    world.AddSphere(g, Vec3(), Unit{2});
     world.SetDebugDraw(&dd);
 }
 
@@ -1658,8 +1605,7 @@ TEST_SUITE("DebugDraw") {
         auto g = world.AddShapeGroup(b);
         world.GetShapeGroup(g).layer = 1;
         world.GetShapeGroup(g).mask = 1;
-        auto s = world.AddShape(g, Shape::OBB);
-        world.GetOBB(world.GetShape(s).shape_type_id).half_extents = Vec3(Unit{1}, Unit{1}, Unit{1});
+        world.AddOBB(g, Vec3(), Vec3(Unit{1}, Unit{1}, Unit{1}));
 
         world.DrawDebug();
         CHECK(dd.CountByType(DrawCall::BOX) == 1);
@@ -1675,11 +1621,7 @@ TEST_SUITE("DebugDraw") {
         auto g = world.AddShapeGroup(b);
         world.GetShapeGroup(g).layer = 1;
         world.GetShapeGroup(g).mask = 1;
-        auto s = world.AddShape(g, Shape::Capsule);
-        auto& cap = world.GetCapsule(world.GetShape(s).shape_type_id);
-        cap.start = Vec3(Unit{0}, Unit{-1}, Unit{0});
-        cap.end = Vec3(Unit{0}, Unit{1}, Unit{0});
-        cap.radius = Unit{1};
+        world.AddCapsule(g, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1});
 
         world.DrawDebug();
         CHECK(dd.CountByType(DrawCall::CAPSULE) == 1);
@@ -1696,9 +1638,9 @@ TEST_SUITE("DebugDraw") {
         world.GetShapeGroup(g).layer = 1;
         world.GetShapeGroup(g).mask = 1;
 
-        world.AddShape(g, Shape::Sphere);
-        world.AddShape(g, Shape::OBB);
-        world.AddShape(g, Shape::Capsule);
+        world.AddSphere(g, Vec3(), Unit{0});
+        world.AddOBB(g, Vec3(), Vec3());
+        world.AddCapsule(g, Vec3(), Vec3(), Unit{0});
 
         world.DrawDebug();
         CHECK(dd.CountByType(DrawCall::SPHERE) == 1);
@@ -1758,10 +1700,8 @@ TEST_SUITE("DebugDraw") {
         world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
         world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
         REQUIRE(world.GetContacts().size() == 1);
@@ -1798,10 +1738,8 @@ TEST_SUITE("DebugDraw") {
         world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
         world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
         REQUIRE(world.GetContacts().size() == 1);
@@ -1842,10 +1780,8 @@ TEST_SUITE("DebugDraw") {
         auto g = world.AddShapeGroup(b);
         world.GetShapeGroup(g).layer = 1;
         world.GetShapeGroup(g).mask = 1;
-        auto s = world.AddShape(g, Shape::Sphere);
-        world.GetSphere(world.GetShape(s).shape_type_id).radius = Unit{1};
         // sphere local center at (1, 0, 0)
-        world.GetSphere(world.GetShape(s).shape_type_id).center = Vec3(Unit{1}, Unit{0}, Unit{0});
+        world.AddSphere(g, Vec3(Unit{1}, Unit{0}, Unit{0}), Unit{1});
 
         world.DrawDebug();
         REQUIRE(dd.CountByType(DrawCall::SPHERE) == 1);
@@ -1885,10 +1821,8 @@ TEST_SUITE("Collision Resolution") {
         // Mark one group as trigger
         world.GetShapeGroup(g1).is_trigger = true;
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         Vec3 pos1_before = world.GetBody(b1).position;
         Vec3 pos2_before = world.GetBody(b2).position;
@@ -1919,11 +1853,8 @@ TEST_SUITE("Collision Resolution") {
         SetLayerMask(world, g_dyn);
         SetLayerMask(world, g_stat);
 
-        auto s_dyn = world.AddShape(g_dyn, Shape::Sphere);
-        auto s_stat = world.AddShape(g_stat, Shape::OBB);
-        world.GetSphere(world.GetShape(s_dyn).shape_type_id).radius = Unit{2};
-        auto& obb = world.GetOBB(world.GetShape(s_stat).shape_type_id);
-        obb.half_extents = Vec3(Unit{1}, Unit{1}, Unit{1});
+        world.AddSphere(g_dyn, Vec3(), Unit{2});
+        world.AddOBB(g_stat, Vec3(), Vec3(Unit{1}, Unit{1}, Unit{1}));
 
         // Sphere at 0 r=2, OBB at 2 half=1 => overlap from 0+2=2 to 2-1=1, depth=1
         world.Update();
@@ -1953,10 +1884,8 @@ TEST_SUITE("Collision Resolution") {
         SetLayerMask(world, g1);
         SetLayerMask(world, g2);
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         // depth = (2+2) - 3 = 1
         world.Update();
@@ -1979,14 +1908,9 @@ TEST_SUITE("Collision Resolution") {
         SetLayerMask(world, g2);
 
         // Body 1 has 2 sphere shapes in one group
-        auto s1a = world.AddShape(g1, Shape::Sphere);
-        auto s1b = world.AddShape(g1, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1a).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s1b).shape_type_id).center = Vec3(Unit{0}, Unit{1}, Unit{0});
-        world.GetSphere(world.GetShape(s1b).shape_type_id).radius = Unit{2};
-
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g1, Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.Update();
 
@@ -2018,12 +1942,8 @@ TEST_SUITE("Collision Resolution") {
         SetLayerMask(world, g_sphere);
         SetLayerMask(world, g_floor);
 
-        auto s_sphere = world.AddShape(g_sphere, Shape::Sphere);
-        world.GetSphere(world.GetShape(s_sphere).shape_type_id).radius = Unit{1};
-
-        auto s_floor = world.AddShape(g_floor, Shape::OBB);
-        auto& obb = world.GetOBB(world.GetShape(s_floor).shape_type_id);
-        obb.half_extents = Vec3(Unit{10}, Unit{1}, Unit{10});
+        world.AddSphere(g_sphere, Vec3(), Unit{1});
+        world.AddOBB(g_floor, Vec3(), Vec3(Unit{10}, Unit{1}, Unit{10}));
 
         // Run 60 frames
         for (int i = 0; i < 60; i++) {
@@ -2055,10 +1975,8 @@ TEST_SUITE("Collision Resolution") {
         SetLayerMask(world, g1);
         SetLayerMask(world, g2);
 
-        auto s1 = world.AddShape(g1, Shape::Sphere);
-        auto s2 = world.AddShape(g2, Shape::Sphere);
-        world.GetSphere(world.GetShape(s1).shape_type_id).radius = Unit{2};
-        world.GetSphere(world.GetShape(s2).shape_type_id).radius = Unit{2};
+        world.AddSphere(g1, Vec3(), Unit{2});
+        world.AddSphere(g2, Vec3(), Unit{2});
 
         world.GetBody(b2).is_static = true;
 
@@ -2080,9 +1998,7 @@ TEST_SUITE("Collision Resolution") {
         world.GetBody(b_floor).position = Vec3(Unit{0}, Unit{-1}, Unit{0});
         auto g_floor = world.AddShapeGroup(b_floor);
         SetLayerMask(world, g_floor);
-        auto s_floor = world.AddShape(g_floor, Shape::OBB);
-        auto& floor_obb = world.GetOBB(world.GetShape(s_floor).shape_type_id);
-        floor_obb.half_extents = Vec3(Unit{20}, Unit{1}, Unit{20});
+        world.AddOBB(g_floor, Vec3(), Vec3(Unit{20}, Unit{1}, Unit{20}));
 
         // Back wall at z=-11
         auto b_wall1 = world.CreateBody();
@@ -2090,9 +2006,7 @@ TEST_SUITE("Collision Resolution") {
         world.GetBody(b_wall1).position = Vec3(Unit{0}, Unit{2}, Unit{-11});
         auto g_wall1 = world.AddShapeGroup(b_wall1);
         SetLayerMask(world, g_wall1);
-        auto s_wall1 = world.AddShape(g_wall1, Shape::OBB);
-        auto& wall1_obb = world.GetOBB(world.GetShape(s_wall1).shape_type_id);
-        wall1_obb.half_extents = Vec3(Unit{20}, Unit{4}, Unit{1});
+        world.AddOBB(g_wall1, Vec3(), Vec3(Unit{20}, Unit{4}, Unit{1}));
 
         // Left wall at x=-11
         auto b_wall2 = world.CreateBody();
@@ -2100,9 +2014,7 @@ TEST_SUITE("Collision Resolution") {
         world.GetBody(b_wall2).position = Vec3(Unit{-11}, Unit{2}, Unit{0});
         auto g_wall2 = world.AddShapeGroup(b_wall2);
         SetLayerMask(world, g_wall2);
-        auto s_wall2 = world.AddShape(g_wall2, Shape::OBB);
-        auto& wall2_obb = world.GetOBB(world.GetShape(s_wall2).shape_type_id);
-        wall2_obb.half_extents = Vec3(Unit{1}, Unit{4}, Unit{20});
+        world.AddOBB(g_wall2, Vec3(), Vec3(Unit{1}, Unit{4}, Unit{20}));
 
         // Capsule: place in the corner at (-9, 2, -9)
         auto b_cap = world.CreateBody();
@@ -2110,11 +2022,7 @@ TEST_SUITE("Collision Resolution") {
         world.GetBody(b_cap).acceleration = gravity;
         auto g_cap = world.AddShapeGroup(b_cap);
         SetLayerMask(world, g_cap);
-        auto s_cap = world.AddShape(g_cap, Shape::Capsule);
-        auto& cap = world.GetCapsule(world.GetShape(s_cap).shape_type_id);
-        cap.start = Vec3(Unit{-1}, Unit{-1}, Unit{0});
-        cap.end = Vec3(Unit{1}, Unit{1}, Unit{0});
-        cap.radius = Unit{1};
+        world.AddCapsule(g_cap, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1});
 
         // Record start position
         Vec3 start_pos = world.GetBody(b_cap).position;

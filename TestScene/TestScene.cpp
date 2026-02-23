@@ -93,7 +93,6 @@ static GekkoPhysics::Identifier BuildScene(GekkoPhysics::World& world) {
 
     Vec3 gravity(Unit{0}, Unit{-10}, Unit{0});
 
-    // Helper: create body + shape group
     auto makeBody = [&](Vec3 pos, bool is_static, Mat3 rot = Mat3()) {
         Identifier bid = world.CreateBody();
         Body& b = world.GetBody(bid);
@@ -107,81 +106,58 @@ static GekkoPhysics::Identifier BuildScene(GekkoPhysics::World& world) {
         return std::pair<Identifier, Identifier>{bid, gid};
     };
 
-    auto addSphereShape = [&](Identifier gid, Vec3 center, Unit radius) {
-        Identifier sid = world.AddShape(gid, Shape::Sphere);
-        Sphere& s = world.GetSphere(world.GetShape(sid).shape_type_id);
-        s.center = center;
-        s.radius = radius;
-    };
-
-    auto addOBBShape = [&](Identifier gid, Vec3 center, Vec3 half, Mat3 rot = Mat3()) {
-        Identifier sid = world.AddShape(gid, Shape::OBB);
-        OBB& o = world.GetOBB(world.GetShape(sid).shape_type_id);
-        o.center = center;
-        o.half_extents = half;
-        o.rotation = rot;
-    };
-
-    auto addCapsuleShape = [&](Identifier gid, Vec3 start, Vec3 end, Unit radius) {
-        Identifier sid = world.AddShape(gid, Shape::Capsule);
-        Capsule& c = world.GetCapsule(world.GetShape(sid).shape_type_id);
-        c.start = start;
-        c.end = end;
-        c.radius = radius;
-    };
-
     Vec3 zero;
 
     // Floor: top surface at y=0, extends 20 units in XZ
     {
         auto [b, g] = makeBody(Vec3(Unit{0}, Unit{-1}, Unit{0}), true);
-        addOBBShape(g, zero, Vec3(Unit{20}, Unit{1}, Unit{20}));
+        world.AddOBB(g, zero, Vec3(Unit{20}, Unit{1}, Unit{20}));
     }
 
     // Wall 1 (back wall): along X axis at z=-10, 4 units tall
     {
         auto [b, g] = makeBody(Vec3(Unit{0}, Unit{2}, Unit{-11}), true);
-        addOBBShape(g, zero, Vec3(Unit{20}, Unit{4}, Unit{5}));
+        world.AddOBB(g, zero, Vec3(Unit{20}, Unit{4}, Unit{5}));
     }
 
     // Wall 2 (left wall): along Z axis at x=-10, 4 units tall — forms corner with wall 1
     {
         auto [b, g] = makeBody(Vec3(Unit{-11}, Unit{2}, Unit{0}), true);
-        addOBBShape(g, zero, Vec3(Unit{1}, Unit{4}, Unit{20}));
+        world.AddOBB(g, zero, Vec3(Unit{1}, Unit{4}, Unit{20}));
     }
 
     Identifier controlled_body;
     {
         auto [b, g] = makeBody(Vec3(Unit{0}, Unit{2}, Unit{0}), false);
-        addSphereShape(g, zero, Unit{1});
+        world.AddSphere(g, zero, Unit{1});
         controlled_body = b;
     }
 
     {
         auto [b, g] = makeBody(Vec3(Unit{-5}, Unit{2}, Unit{0}), false);
-        addSphereShape(g, zero, Unit{1});
+        world.AddSphere(g, zero, Unit{1});
     }
     {
         // Tall box
         auto [b, g] = makeBody(Vec3(Unit{5}, Unit{3}, Unit{0}), false);
-        addOBBShape(g, zero, Vec3(Unit{1}, Unit{2}, Unit{1}));
+        world.AddOBB(g, zero, Vec3(Unit{1}, Unit{2}, Unit{1}));
     }
     {
         // Diagonal capsule
         auto [b, g] = makeBody(Vec3(Unit{0}, Unit{2}, Unit{-5}), false);
-        addCapsuleShape(g, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1} / Unit{2});
+        world.AddCapsule(g, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1} / Unit{2});
     }
     {
         // Rotated wide box near corner
         auto [b, g] = makeBody(Vec3(Unit{-7}, Unit{2}, Unit{-7}), false, Mat3::RotateY(45));
-        addOBBShape(g, zero, Vec3(Unit{2}, Unit{1}, Unit{1}));
+        world.AddOBB(g, zero, Vec3(Unit{2}, Unit{1}, Unit{1}));
     }
     {
         // Three spheres in a line
         auto [b, g] = makeBody(Vec3(Unit{5}, Unit{2}, Unit{5}), false);
-        addSphereShape(g, Vec3(Unit{-2}, Unit{0}, Unit{0}), Unit{1});
-        addSphereShape(g, Vec3(Unit{0}, Unit{0}, Unit{0}), Unit{1});
-        addSphereShape(g, Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
+        world.AddSphere(g, Vec3(Unit{-2}, Unit{0}, Unit{0}), Unit{1});
+        world.AddSphere(g, Vec3(Unit{0}, Unit{0}, Unit{0}), Unit{1});
+        world.AddSphere(g, Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
     }
 
     return controlled_body;

@@ -100,6 +100,10 @@ namespace GekkoPhysics {
 		// Returns a shape containing the selected shape.
 		Identifier AddShape(Identifier shape_group_id, Shape::Type shape_type);
 
+		Identifier AddSphere (Identifier group_id, Vec3 center, Unit radius);
+		Identifier AddOBB    (Identifier group_id, Vec3 center, Vec3 half_extents, Mat3 rotation = Mat3());
+		Identifier AddCapsule(Identifier group_id, Vec3 start, Vec3 end, Unit radius);
+
 		void RemoveBody(Identifier id);
 		void RemoveShapeGroup(Identifier body_id, Identifier shape_group_id);
 		void RemoveShape(Identifier shape_group_id, Identifier shape_id);
