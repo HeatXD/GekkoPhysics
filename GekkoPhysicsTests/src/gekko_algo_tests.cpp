@@ -1,5 +1,5 @@
 #include "doctest/doctest.h"
-#include "algo.h"
+#include "gekko_algo.h"
 
 using namespace GekkoMath;
 using namespace GekkoPhysics;
