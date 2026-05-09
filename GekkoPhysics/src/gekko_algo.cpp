@@ -1,4 +1,4 @@
-#include "algo.h"
+#include "gekko_algo.h"
 
 namespace GekkoPhysics {
 

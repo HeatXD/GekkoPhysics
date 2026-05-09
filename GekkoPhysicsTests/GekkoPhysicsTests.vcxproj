@@ -137,7 +137,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\gekko_physics_tests.cpp" />
-    <ClCompile Include="src\algo_tests.cpp" />
+    <ClCompile Include="src\gekko_algo_tests.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\GekkoPhysics\GekkoPhysics.vcxproj">

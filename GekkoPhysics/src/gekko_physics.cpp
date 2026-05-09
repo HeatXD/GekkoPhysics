@@ -1,5 +1,5 @@
 #include "gekko_physics.h"
-#include "algo.h"
+#include "gekko_algo.h"
 
 namespace GekkoPhysics {
 	void World::SetOrientation(const Vec3& up) {
