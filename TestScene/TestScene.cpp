@@ -214,8 +214,8 @@ static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& worl
 
 // ── Main ────────────────────────────────────────────────────────────
 
-static const char* kSceneNames[] = { "General", "Capsule on OBB Slope" };
-static const int kNumScenes = 2;
+static const char* scene_names[] = { "General", "Capsule on OBB Slope" };
+static const int num_scenes = 2;
 
 int main() {
     raylib::Window window(1600, 900, "GekkoPhysics Test Scene");
@@ -253,7 +253,7 @@ int main() {
     while (!window.ShouldClose()) {
         // Tab: cycle scenes
         if (IsKeyPressed(KEY_TAB)) {
-            scene_idx = (scene_idx + 1) % kNumScenes;
+            scene_idx = (scene_idx + 1) % num_scenes;
             load_scene();
         }
 
@@ -293,7 +293,7 @@ int main() {
 
         EndMode3D();
 
-        DrawText(TextFormat("Scene [%d/%d]: %s  (Tab to switch)", scene_idx + 1, kNumScenes, kSceneNames[scene_idx]), 10, 10, 20, DARKGRAY);
+        DrawText(TextFormat("Scene [%d/%d]: %s  (Tab to switch)", scene_idx + 1, num_scenes, scene_names[scene_idx]), 10, 10, 20, DARKGRAY);
         DrawText("Arrow keys: move | Space: jump", 10, 35, 20, DARKGRAY);
         DrawText(TextFormat("Contacts: %d", (int)world.GetContacts().size()), 10, 60, 20, RED);
         {
