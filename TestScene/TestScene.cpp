@@ -2,6 +2,7 @@
 #include "rlgl.h"
 
 #include "gekko_physics.h"
+#include <vector>
 
 static Vector3 ToRL(const GekkoMath::Vec3F& v) { return { v.x, v.y, v.z }; }
 
@@ -86,8 +87,9 @@ public:
     }
 };
 
+// ── Scenes ──────────────────────────────────────────────────────────
 
-static GekkoPhysics::Identifier BuildScene(GekkoPhysics::World& world) {
+static GekkoPhysics::Identifier BuildSceneGeneral(GekkoPhysics::World& world, std::vector<GekkoPhysics::Identifier>& out_bodies) {
     using namespace GekkoPhysics;
     using namespace GekkoMath;
 
@@ -95,6 +97,7 @@ static GekkoPhysics::Identifier BuildScene(GekkoPhysics::World& world) {
 
     auto makeBody = [&](Vec3 pos, bool is_static, Mat3 rot = Mat3()) {
         Identifier bid = world.CreateBody();
+        out_bodies.push_back(bid);
         Body& b = world.GetBody(bid);
         b.position = pos;
         b.is_static = is_static;
@@ -163,30 +166,97 @@ static GekkoPhysics::Identifier BuildScene(GekkoPhysics::World& world) {
     return controlled_body;
 }
 
+static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& world, std::vector<GekkoPhysics::Identifier>& out_bodies) {
+    using namespace GekkoPhysics;
+    using namespace GekkoMath;
+
+    Vec3 gravity(Unit{0}, Unit{-10}, Unit{0});
+    Vec3 zero;
+
+    auto makeBody = [&](Vec3 pos, bool is_static, Mat3 rot = Mat3()) {
+        Identifier bid = world.CreateBody();
+        out_bodies.push_back(bid);
+        Body& b = world.GetBody(bid);
+        b.position = pos;
+        b.is_static = is_static;
+        b.rotation = rot;
+        if (!is_static) b.acceleration = gravity;
+        Identifier gid = world.AddShapeGroup(bid);
+        ShapeGroup& sg = world.GetShapeGroup(gid);
+        sg.layer = 1; sg.mask = 0xFFFFFFFF;
+        return std::pair<Identifier, Identifier>{bid, gid};
+    };
+
+    // Floor: catches anything that slides off the slope
+    {
+        auto [b, g] = makeBody(Vec3(Unit{0}, Unit{-1}, Unit{0}), true);
+        world.AddOBB(g, zero, Vec3(Unit{20}, Unit{1}, Unit{10}));
+    }
+
+    // Slope: OBB tilted 30° around Z, center at (0,2,0).
+    // RotateZ(30) → local +X points upper-right, so high end ≈ (4.3, 4.5, 0),
+    // low end ≈ (-4.3, -0.5, 0) which sits just above the floor.
+    {
+        auto [b, g] = makeBody(Vec3(Unit{0}, Unit{2}, Unit{0}), true, Mat3::RotateZ(30));
+        world.AddOBB(g, zero, Vec3(Unit{5}, Unit{1} / Unit{2}, Unit{3}));
+    }
+
+    // Capsule: upright (radius 0.5, half-height 1), dropped above the high end of the slope
+    Identifier controlled_body;
+    {
+        auto [b, g] = makeBody(Vec3(Unit{4}, Unit{8}, Unit{0}), false);
+        world.AddCapsule(g, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1} / Unit{2});
+        controlled_body = b;
+    }
+
+    return controlled_body;
+}
+
 // ── Main ────────────────────────────────────────────────────────────
+
+static const char* kSceneNames[] = { "General", "Capsule on OBB Slope" };
+static const int kNumScenes = 2;
 
 int main() {
     raylib::Window window(1600, 900, "GekkoPhysics Test Scene");
 
+    RaylibDebugDraw debug_draw;
+
+    int scene_idx = 0;
+    GekkoPhysics::World world;
+    GekkoPhysics::Identifier controlled;
+    std::vector<GekkoPhysics::Identifier> scene_bodies;
+
+    auto load_scene = [&]() {
+        for (auto id : scene_bodies)
+            world.RemoveBody(id);
+        scene_bodies.clear();
+        world.SetDebugDraw(&debug_draw);
+        if (scene_idx == 0)
+            controlled = BuildSceneGeneral(world, scene_bodies);
+        else
+            controlled = BuildSceneCapsuleSlope(world, scene_bodies);
+    };
+    load_scene();
+
     Camera3D camera = {};
-    camera.position = { 10.0f, 8.0f, 10.0f };
+    camera.position = { 10.0f, 8.0f, 20.0f };
     camera.target   = { 0.0f, 1.0f, 0.0f };
     camera.up       = { 0.0f, 1.0f, 0.0f };
     camera.fovy     = 45.0f;
     camera.projection = CAMERA_PERSPECTIVE;
 
-    GekkoPhysics::World world;
-    auto controlled = BuildScene(world);
-
-    RaylibDebugDraw debug_draw;
-    debug_draw.flags = GekkoPhysics::DrawFlag_All;
-    world.SetDebugDraw(&debug_draw);
-
-    const GekkoMath::Unit move_speed{5};
+    const GekkoMath::Unit move_speed{12};
     const GekkoMath::Unit jump_speed{8};
     SetTargetFPS(60);
 
     while (!window.ShouldClose()) {
+        // Tab: cycle scenes
+        if (IsKeyPressed(KEY_TAB)) {
+            scene_idx = (scene_idx + 1) % kNumScenes;
+            load_scene();
+        }
+
         // Arrow keys set horizontal velocity, space to jump
         {
             auto& body = world.GetBody(controlled);
@@ -198,10 +268,8 @@ int main() {
             body.velocity.x = vx;
             body.velocity.z = vz;
 
-            // Jump: only when on or near the floor (y near 1 = sphere radius above floor)
-            if (IsKeyPressed(KEY_SPACE) && body.position.y < GekkoMath::Unit{2}) {
+            if (IsKeyPressed(KEY_SPACE))
                 body.velocity.y = jump_speed;
-            }
         }
 
         world.Update();
@@ -225,16 +293,17 @@ int main() {
 
         EndMode3D();
 
-        DrawText("GekkoPhysics - Arrow keys: move | Space: jump", 10, 10, 20, DARKGRAY);
-        DrawText(TextFormat("Contacts: %d", (int)world.GetContacts().size()), 10, 35, 20, RED);
+        DrawText(TextFormat("Scene [%d/%d]: %s  (Tab to switch)", scene_idx + 1, kNumScenes, kSceneNames[scene_idx]), 10, 10, 20, DARKGRAY);
+        DrawText("Arrow keys: move | Space: jump", 10, 35, 20, DARKGRAY);
+        DrawText(TextFormat("Contacts: %d", (int)world.GetContacts().size()), 10, 60, 20, RED);
         {
             auto pos = world.GetBody(controlled).position.AsFloat();
-            DrawText(TextFormat("Pos: (%.2f, %.2f, %.2f)", pos.x, pos.y, pos.z), 10, 60, 20, DARKGRAY);
+            DrawText(TextFormat("Pos: (%.2f, %.2f, %.2f)", pos.x, pos.y, pos.z), 10, 85, 20, DARKGRAY);
         }
         auto& contacts = world.GetContacts();
-        for (int i = 0; i < (int)contacts.size() && i < 4; i++) {
+        for (int i = 0; i < (int)contacts.size(); i++) {
             auto p = contacts[i].point.AsFloat();
-            DrawText(TextFormat("  C%d: (%.2f, %.2f, %.2f)", i, p.x, p.y, p.z), 10, 85 + i * 25, 20, RED);
+            DrawText(TextFormat("  C%d: (%.2f, %.2f, %.2f)", i, p.x, p.y, p.z), 10, 110 + i * 25, 20, RED);
         }
         DrawFPS(1500, 10);
 
