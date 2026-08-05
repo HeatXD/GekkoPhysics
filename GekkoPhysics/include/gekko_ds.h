@@ -441,7 +441,7 @@ namespace GekkoDS {
     template <typename T>
     void save_vec(Vec<T>& vec, MemStream& stream) {
         stream.write_chunk(&vec._size, sizeof(uint32_t));
-        stream.write_chunk(vec._data, vec._capacity * sizeof(T));
+        stream.write_chunk(vec._data, vec._size * sizeof(T));
     }
 
     template <typename T>
