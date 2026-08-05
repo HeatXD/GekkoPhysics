@@ -45,6 +45,47 @@ namespace GekkoDS {
         template<typename U>
         friend void save_vec(Vec<U>& vec, MemStream& stream);
     public:
+        Vec() = default;
+
+        Vec(const Vec& other) : _size(other._size), _capacity(other._capacity) {
+            if (_capacity) {
+                _data = new T[_capacity];
+                std::memcpy(_data, other._data, _size * sizeof(T));
+            }
+        }
+
+        Vec& operator=(const Vec& other) {
+            if (this == &other) return *this;
+            T* new_data = nullptr;
+            if (other._capacity) {
+                new_data = new T[other._capacity];
+                std::memcpy(new_data, other._data, other._size * sizeof(T));
+            }
+            delete[] _data;
+            _data = new_data;
+            _size = other._size;
+            _capacity = other._capacity;
+            return *this;
+        }
+
+        Vec(Vec&& other) noexcept : _data(other._data), _size(other._size), _capacity(other._capacity) {
+            other._data = nullptr;
+            other._size = 0;
+            other._capacity = 0;
+        }
+
+        Vec& operator=(Vec&& other) noexcept {
+            if (this == &other) return *this;
+            delete[] _data;
+            _data = other._data;
+            _size = other._size;
+            _capacity = other._capacity;
+            other._data = nullptr;
+            other._size = 0;
+            other._capacity = 0;
+            return *this;
+        }
+
         ~Vec() {
             delete[] _data;
         }

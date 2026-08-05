@@ -1,5 +1,12 @@
 {
   "dependencies": [
     "raylib-cpp"
+  ],
+  "builtin-baseline": "8f57207a8a1b96a4a864e11f85d57b0a252b3ac3",
+  "overrides": [
+    {
+      "name": "raylib-cpp",
+      "version": "6.0.3"
+    }
   ]
 }

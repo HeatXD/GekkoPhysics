@@ -139,10 +139,12 @@ namespace GekkoPhysics {
 	void World::RemoveShapeGroup(Identifier body_id, Identifier shape_group_id) {
 		if (body_id == INVALID_ID ||
 			shape_group_id == INVALID_ID ||
+			!_bodies.contains(body_id) ||
 			!_shape_groups.contains(shape_group_id)) return;
 
 		// cleanup shapegroup link in body
 		auto& body = _bodies.get(body_id);
+		if (body.link_shape_groups == INVALID_ID) return;
 		auto& shapegroup_link = _links.get(body.link_shape_groups);
 		bool found_group = false;
 		for (size_t i = 0; i < Link::NUM_LINKS; i++){
