@@ -509,11 +509,11 @@ class World {
     Vec<ContactEvent> _loaded_ends;
 
     mutable Vec<uint8_t> _saved;
+    mutable std::vector<Vec<uint8_t>> _save_chunks;
     mutable Vec<ShapeId> _overlaps;
 
     Unit _wake_speed{0};
-    uint32_t _threads = 1;
-    WorkerPool _workers;
+    mutable WorkerPool _workers;
     DebugDraw* _debug_draw = nullptr;
 
     void Save(Vec<uint8_t>& out) const;
@@ -538,8 +538,11 @@ class World {
                      const QueryFilter& filter,
                      Accept&& accept,
                      Visit&& visit) const;
+    void SaveSection(StateWriter& writer, uint32_t section, uint32_t first, uint32_t end) const;
+    void SaveChunks(StateWriter& writer, uint32_t section, uint32_t chunks) const;
+    uint32_t Threads() const;
     uint32_t TaskCount() const;
-    template <typename Task> void Parallel(uint32_t task_count, Task&& task);
+    template <typename Task> void Parallel(uint32_t task_count, Task&& task) const;
     void BuildProxies();
     void SortSweepOrder();
     void FindPairs();
