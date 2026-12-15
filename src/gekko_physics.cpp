@@ -228,6 +228,8 @@ ContactEvent MakeEvent(const Contact& contact) {
     return event;
 }
 
+const int MAX_DEPENETRATION_PASSES = 4;
+
 uint64_t PairKey(const Contact& contact) {
     return PairKey(contact.shape_a, contact.shape_b);
 }
@@ -1177,11 +1179,17 @@ bool World::ShapeCast(const ShapeDef& shape,
                       const Vec3& to,
                       RayHit& hit,
                       const QueryFilter& filter) const {
-    hit = RayHit();
     const Vec3 start = QueryPoint(from);
-    const Vec3 delta = QueryPoint(to) - start;
+    return CastWorldShape(
+        MakeQueryShape(shape, start, rotation), QueryPoint(to) - start, hit, filter);
+}
+
+bool World::CastWorldShape(const WorldShape& query,
+                           const Vec3& delta,
+                           RayHit& hit,
+                           const QueryFilter& filter) const {
+    hit = RayHit();
     const Unit distance = length(delta);
-    const WorldShape query = MakeQueryShape(shape, start, rotation);
     const AABB bounds = ComputeAABB(query);
     const AABB swept = Algo::UnionAABB(bounds, AABB{bounds.min + delta, bounds.max + delta});
     const bool planar = IsPlanar();
@@ -1231,6 +1239,140 @@ bool World::ShapeCast(const ShapeDef& shape,
         hit.fraction = touch;
     });
     return found;
+}
+
+bool World::CastBody(BodyId id,
+                     const Vec3& position,
+                     const Vec3& motion,
+                     RayHit& hit,
+                     const QueryFilter& filter) const {
+    Body moved = _bodies.get(id);
+    moved.position = position;
+    bool found = false;
+    for (ShapeId shape = moved.first_shape; shape != INVALID_ID;
+         shape = _shapes.get(shape).next_shape) {
+        if (_shapes.get(shape).is_trigger) {
+            continue;
+        }
+        RayHit shape_hit;
+        if (CastWorldShape(MakeWorldShape(_shapes.get(shape), moved), motion, shape_hit, filter) &&
+            (!found || Closer(shape_hit.fraction, shape_hit.shape, hit))) {
+            hit = shape_hit;
+            found = true;
+        }
+    }
+    return found;
+}
+
+Vec3 World::Depenetrate(BodyId id, Vec3 position, Unit margin, const QueryFilter& filter) const {
+    Body moved = _bodies.get(id);
+    for (int pass = 0; pass < MAX_DEPENETRATION_PASSES; pass++) {
+        bool pushed = false;
+        for (ShapeId shape = moved.first_shape; shape != INVALID_ID;
+             shape = _shapes.get(shape).next_shape) {
+            if (_shapes.get(shape).is_trigger) {
+                continue;
+            }
+            moved.position = position;
+            WorldShape query = MakeWorldShape(_shapes.get(shape), moved);
+            VisitShapes(
+                ComputeAABB(query), filter, Anywhere, [&](const WorldShape& target, const Shape&) {
+                    CollisionResult result = Collide(query, target, IsPlanar());
+                    if (result.hit) {
+                        position -= result.normal * (result.depth + margin);
+                        moved.position = position;
+                        query = MakeWorldShape(_shapes.get(shape), moved);
+                        pushed = true;
+                    }
+                });
+        }
+        if (!pushed) {
+            break;
+        }
+    }
+    return position;
+}
+
+MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def) {
+    MoveResult result;
+    result.velocity = ClampVec(velocity, MAX_SPEED);
+    if (!_bodies.contains(id)) {
+        return result;
+    }
+    QueryFilter filter;
+    filter.mask = 0;
+    filter.exclude_body = id;
+    for (ShapeId shape = _bodies.get(id).first_shape; shape != INVALID_ID;
+         shape = _shapes.get(shape).next_shape) {
+        filter.mask |= _shapes.get(shape).mask;
+    }
+
+    const Unit floor_cos = cosdeg(def.floor_max_angle);
+    auto touch = [&](const RayHit& hit) {
+        Unit facing = hit.normal.Dot(def.up);
+        if (facing >= floor_cos) {
+            result.on_floor = true;
+            result.floor_normal = hit.normal;
+        } else if (facing <= ZERO - floor_cos) {
+            result.on_ceiling = true;
+        } else {
+            result.on_wall = true;
+        }
+        result.collisions++;
+        WakeBody(hit.body);
+    };
+    auto slide = [&](Vec3& v, const Vec3& normal) {
+        Unit into = v.Dot(normal);
+        if (into < ZERO) {
+            v -= normal * into;
+        }
+        Unit facing = normal.Dot(def.up);
+        Unit rise = v.Dot(def.up);
+        if (facing < floor_cos && facing > ZERO - floor_cos && rise > ZERO) {
+            v -= def.up * rise;
+        }
+    };
+
+    auto slide_velocity = [&](const Vec3& normal) {
+        slide(result.velocity, normal);
+        if (normal.Dot(def.up) >= floor_cos) {
+            result.velocity -= def.up * result.velocity.Dot(def.up);
+        }
+    };
+
+    Vec3 position = Depenetrate(id, _bodies.get(id).position, def.margin, filter);
+    Vec3 motion = result.velocity * (ONE / _def.ticks_per_second);
+    if (IsPlanar()) {
+        motion.z = ZERO;
+    }
+    for (uint8_t i = 0; i < def.max_slides && motion != Vec3(); i++) {
+        RayHit hit;
+        if (!CastBody(id, position, motion, hit, filter)) {
+            position += motion;
+            break;
+        }
+        position += motion * hit.fraction + hit.normal * def.margin;
+        touch(hit);
+        motion = motion * (ONE - hit.fraction);
+        slide(motion, hit.normal);
+        slide_velocity(hit.normal);
+    }
+
+    if (def.snap_length > ZERO && !result.on_floor && result.velocity.Dot(def.up) <= ZERO) {
+        RayHit hit;
+        Vec3 down = def.up * (ZERO - def.snap_length);
+        if (CastBody(id, position, down, hit, filter) && hit.normal.Dot(def.up) >= floor_cos) {
+            position += down * hit.fraction + hit.normal * def.margin;
+            touch(hit);
+            slide_velocity(hit.normal);
+        }
+    }
+
+    if (IsPlanar()) {
+        position.z = ZERO;
+    }
+    _bodies.get(id).position = ClampVec(position, MAX_COORDINATE);
+    return result;
 }
 
 void World::SetDebugDraw(DebugDraw* debug_draw) {
