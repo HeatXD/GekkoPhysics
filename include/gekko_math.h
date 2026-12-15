@@ -241,11 +241,20 @@ inline Unit length(const Vec3& vector) {
     return fpm::sqrt(vector.Dot(vector));
 }
 
+inline Vec3 DivideByLength(const Vec3& v, Unit len) {
+    const Wide inverse = (Wide(1) << 48) / Wide(len.raw_value());
+    const Wide half = Wide(1) << 31;
+    auto scale = [&](Unit component) {
+        return Unit::from_raw_value(int64_t((Wide(component.raw_value()) * inverse + half) >> 32));
+    };
+    return Vec3(scale(v.x), scale(v.y), scale(v.z));
+}
+
 inline Vec3 normalize(const Vec3& v) {
     Unit len = length(v);
     if (len == Unit{0})
         return Vec3();
-    return v / len;
+    return DivideByLength(v, len);
 }
 
 // Builds a rotation matrix orienting forward_axis (0=X, 1=Y, 2=Z)

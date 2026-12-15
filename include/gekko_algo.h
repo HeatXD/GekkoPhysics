@@ -22,7 +22,7 @@ class Algo {
     static CollisionResult CollideCapsules(const Capsule& a, const Capsule& b);
     static CollisionResult CollideSphereOBB(const Sphere& a, const OBB& b);
     static CollisionResult CollideCapsuleOBB(const Capsule& a, const OBB& b);
-    static CollisionResult CollideOBBs(const OBB& a, const OBB& b);
+    static CollisionResult CollideOBBs(const OBB& a, const OBB& b, bool planar = false);
 
     static AABB ComputeAABB(const Sphere& sphere);
     static AABB ComputeAABB(const OBB& obb);

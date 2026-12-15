@@ -21,6 +21,14 @@ void World::SetSolverIterations(uint8_t iterations) {
     _solver_iterations = iterations;
 }
 
+void World::SetDimensions(Dimensions dimensions) {
+    _dimensions = dimensions;
+}
+
+Dimensions World::GetDimensions() const {
+    return _dimensions;
+}
+
 Identifier World::CreateBody() {
     return _bodies.insert({});
 }
@@ -276,6 +284,10 @@ void World::Update() {
             continue;
         body.velocity += body.acceleration * dt;
         body.position += body.velocity * dt;
+        if (_dimensions == Dimensions::Two) {
+            body.velocity.z = Unit{0};
+            body.position.z = Unit{0};
+        }
     }
 
     CheckCollisions();
@@ -523,7 +535,7 @@ static constexpr uint8_t ShapePair(uint8_t a, uint8_t b) {
     return (a << 2) | b;
 }
 
-CollisionResult World::CollideShapes(const WorldShape& a, const WorldShape& b) {
+CollisionResult World::CollideShapes(const WorldShape& a, const WorldShape& b, bool planar) {
     // normalize order so first.type <= second.type (OBB=1 < Sphere=2 < Capsule=3)
     bool swapped = a.type > b.type;
     const WorldShape& first = swapped ? b : a;
@@ -532,7 +544,7 @@ CollisionResult World::CollideShapes(const WorldShape& a, const WorldShape& b) {
     CollisionResult result;
     switch (ShapePair(first.type, second.type)) {
     case ShapePair(Shape::OBB, Shape::OBB): {
-        result = Algo::CollideOBBs(first.obb, second.obb);
+        result = Algo::CollideOBBs(first.obb, second.obb, planar);
     } break;
     case ShapePair(Shape::OBB, Shape::Sphere): {
         result = Algo::CollideSphereOBB(second.sphere, first.obb);
@@ -690,7 +702,8 @@ void World::NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& grou
         for (uint32_t b = 0; b < group_b.shape_count; b++) {
             const WorldShape& shape_b = _world_shapes[group_b.first_shape + b];
 
-            CollisionResult result = CollideShapes(shape_a, shape_b);
+            CollisionResult result =
+                CollideShapes(shape_a, shape_b, _dimensions == Dimensions::Two);
             if (result.hit) {
                 ContactPair contact;
                 contact.body_a = group_a.owner_body;
