@@ -24,6 +24,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/main.cpp
         tests/gekko_algo_tests.cpp
         tests/gekko_determinism_tests.cpp
+        tests/gekko_ds_tests.cpp
         tests/gekko_fixed_point_tests.cpp
         tests/gekko_save_tests.cpp
     )
