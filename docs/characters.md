@@ -36,6 +36,17 @@ for (int i = 0; i < count; i++) {
 }
 ```
 
+## Manual kinematic bodies
+
+The step moves a kinematic body by its velocity. Set `manual` in its config and the step never moves it: only `gekko_body_move` and `gekko_body_set_position` do, while its velocity still pushes and carries the dynamic bodies it touches. Give a character its move velocity so what it touches sees it moving:
+
+```c
+config.manual = true;
+
+GekkoMoveResult result = gekko_body_move(world, player, velocity, &move);
+gekko_body_set_velocity(world, player, result.velocity);
+```
+
 ## Queries
 
 ```c

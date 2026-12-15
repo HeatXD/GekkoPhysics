@@ -30,7 +30,7 @@ shape.bounce = gekko_fixed_ratio(1, 5);
 gekko_shape_add(world, box, &shape);
 ```
 
-- **Static** bodies never move. **Kinematic** bodies move by their velocity or by `gekko_body_move` and push without being pushed. **Dynamic** bodies fall, collide and get pushed; they never rotate by themselves.
+- **Static** bodies never move. **Kinematic** bodies move by their velocity or by `gekko_body_move` and push without being pushed; a `manual` one is never moved by the step. **Dynamic** bodies fall, collide and get pushed; they never rotate by themselves.
 - A body can hold several shapes. `offset` and `basis` place a shape on its body; `gekko_basis_euler` turns one by degrees.
 - `gekko_sphere`, `gekko_box` and `gekko_capsule` start with friction 1/2, no bounce, layer 1 and a mask that touches every layer. Two shapes touch when either mask holds the other's layer.
 - A `trigger` shape reports touches without pushing anything.

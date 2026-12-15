@@ -342,6 +342,57 @@ TEST_SUITE("C API") {
         gekko_world_destroy(&scene.world);
     }
 
+    TEST_CASE("A manual kinematic body keeps still but carries what rides it") {
+        for (bool manual : {false, true}) {
+            GekkoWorld* world = nullptr;
+            GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+            gekko_world_create(&world, &config);
+
+            GekkoBodyConfig platform_config =
+                gekko_body_config(GekkoKinematicBody, gekko_vec3(0, 0, 0));
+            platform_config.velocity = gekko_vec3(GEKKO_FIXED(2), 0, 0);
+            platform_config.manual = manual;
+            int platform = gekko_body_create(world, &platform_config);
+            GekkoShapeConfig slab =
+                gekko_box(gekko_vec3(GEKKO_FIXED(5), GEKKO_FIXED_ONE / 2, GEKKO_FIXED(5)));
+            gekko_shape_add(world, platform, &slab);
+
+            GekkoBodyConfig crate_config =
+                gekko_body_config(GekkoDynamicBody, gekko_vec3(0, GEKKO_FIXED_ONE, 0));
+            int crate = gekko_body_create(world, &crate_config);
+            GekkoShapeConfig crate_box = gekko_box(
+                gekko_vec3(GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2));
+            gekko_shape_add(world, crate, &crate_box);
+
+            int count = 0;
+            for (int tick = 0; tick < 30; tick++) {
+                gekko_world_step(world, &count);
+            }
+            unsigned int length = 0;
+            const unsigned char* data = gekko_world_save(world, &length);
+            std::vector<unsigned char> saved(data, data + length);
+            GekkoWorld* copy = nullptr;
+            gekko_world_create(&copy, &config);
+            REQUIRE(gekko_world_load(copy, saved.data(), length));
+
+            for (int tick = 0; tick < 30; tick++) {
+                gekko_world_step(world, &count);
+                gekko_world_step(copy, &count);
+                REQUIRE(gekko_world_checksum(world) == gekko_world_checksum(copy));
+            }
+            GekkoFixed platform_x = gekko_body_position(copy, platform).x;
+            CHECK(gekko_body_velocity(copy, platform).x == GEKKO_FIXED(2));
+            CHECK(gekko_body_position(copy, crate).x > GEKKO_FIXED_ONE);
+            if (manual) {
+                CHECK(platform_x == 0);
+            } else {
+                CHECK(platform_x > GEKKO_FIXED_ONE);
+            }
+            gekko_world_destroy(&world);
+            gekko_world_destroy(&copy);
+        }
+    }
+
     TEST_CASE("Deterministic math") {
         CHECK(gekko_fixed_mul(GEKKO_FIXED(3), GEKKO_FIXED_ONE / 2) == GEKKO_FIXED_ONE * 3 / 2);
         CHECK(gekko_fixed_div(GEKKO_FIXED(3), GEKKO_FIXED(2)) == GEKKO_FIXED_ONE * 3 / 2);

@@ -343,6 +343,7 @@ int gekko_body_create(GekkoWorld* world, const GekkoBodyConfig* config) {
     def.gravity_scale = ToUnit(config->gravity_scale);
     def.linear_damping = ToUnit(config->damping);
     def.can_sleep = config->can_sleep;
+    def.manual = config->manual;
     def.user_data = config->user_data;
     return world->world.CreateBody(def);
 }

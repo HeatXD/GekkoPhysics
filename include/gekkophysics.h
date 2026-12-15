@@ -103,6 +103,7 @@ typedef struct GekkoBodyConfig {
     GekkoFixed gravity_scale;
     GekkoFixed damping;
     bool can_sleep;
+    bool manual; // kinematic only: the step never moves it, its velocity still pushes and carries.
     uint64_t user_data;
 } GekkoBodyConfig;
 
