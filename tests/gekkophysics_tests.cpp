@@ -1,0 +1,169 @@
+#include "gekkophysics.h"
+
+#include <doctest/doctest.h>
+#include <vector>
+
+namespace {
+GekkoWorld* MakeScene() {
+    GekkoWorld* world = nullptr;
+    GekkoWorldConfig config = gekko_world_config(GekkoWorld2D);
+    gekko_world_create(&world, &config);
+
+    GekkoBodyConfig ground = gekko_body_config(GekkoStaticBody, gekko_vec3(0, GEKKO_FIXED(-1), 0));
+    int floor = gekko_body_create(world, &ground);
+    GekkoShapeConfig floor_box =
+        gekko_box(gekko_vec3(GEKKO_FIXED(50), GEKKO_FIXED(1), GEKKO_FIXED(1)));
+    gekko_shape_add(world, floor, &floor_box);
+
+    for (int i = 0; i < 20; i++) {
+        GekkoBodyConfig crate = gekko_body_config(
+            GekkoDynamicBody, gekko_vec3(gekko_fixed_ratio(i * 3, 2), GEKKO_FIXED(2 + i), 0));
+        int body = gekko_body_create(world, &crate);
+        GekkoShapeConfig shape =
+            gekko_box(gekko_vec3(GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2));
+        gekko_shape_add(world, body, &shape);
+    }
+    return world;
+}
+} // namespace
+
+TEST_SUITE("C API") {
+    TEST_CASE("Values are made exactly") {
+        CHECK(gekko_fixed_ratio(1, 2) == GEKKO_FIXED_ONE / 2);
+        CHECK(gekko_fixed_ratio(-3, 4) == -GEKKO_FIXED_ONE * 3 / 4);
+        CHECK(gekko_fixed_ratio(1, 3) == 21845);
+        CHECK(gekko_fixed_ratio(-1, 3) == -21845);
+        CHECK(gekko_fixed_ratio(1, 0) == 0);
+
+        GekkoFixed value = 7;
+        CHECK(gekko_fixed_parse("-1.25", &value));
+        CHECK(value == -GEKKO_FIXED_ONE * 5 / 4);
+        CHECK(gekko_fixed_parse("0.1", &value));
+        CHECK(value == gekko_fixed_ratio(1, 10));
+        CHECK(gekko_fixed_parse("3", &value));
+        CHECK(value == GEKKO_FIXED(3));
+        value = 7;
+        CHECK_FALSE(gekko_fixed_parse("1.2x", &value));
+        CHECK_FALSE(gekko_fixed_parse("", &value));
+        CHECK_FALSE(gekko_fixed_parse("-", &value));
+        CHECK(value == 7);
+    }
+
+    TEST_CASE("Configs start from defaults") {
+        GekkoBodyConfig body = gekko_body_config(GekkoDynamicBody, gekko_vec3(0, 0, 0));
+        CHECK(body.mass == GEKKO_FIXED_ONE);
+        CHECK(body.basis.x.x == GEKKO_FIXED_ONE);
+        CHECK(body.basis.y.y == GEKKO_FIXED_ONE);
+        GekkoShapeConfig sphere = gekko_sphere(GEKKO_FIXED_ONE);
+        CHECK(sphere.layer == 1);
+        CHECK(sphere.mask == GEKKO_ALL_LAYERS);
+    }
+
+    TEST_CASE("Handles are guarded") {
+        GekkoWorld* world = nullptr;
+        GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+        CHECK(gekko_world_create(&world, &config));
+        CHECK_FALSE(gekko_world_create(&world, &config));
+        CHECK_FALSE(gekko_body_valid(world, 3));
+        CHECK_FALSE(gekko_body_destroy(world, 3));
+        CHECK(gekko_shape_add(world, 3, nullptr) == GEKKO_INVALID);
+        CHECK(gekko_world_destroy(&world));
+        CHECK(world == nullptr);
+        CHECK_FALSE(gekko_world_destroy(&world));
+    }
+
+    TEST_CASE("Two worlds built the same stay the same") {
+        GekkoWorld* a = MakeScene();
+        GekkoWorld* b = MakeScene();
+        int count = 0;
+        for (int tick = 0; tick < 240; tick++) {
+            gekko_world_step(a, &count);
+            gekko_world_step(b, &count);
+            REQUIRE(gekko_world_checksum(a) == gekko_world_checksum(b));
+        }
+        gekko_world_destroy(&a);
+        gekko_world_destroy(&b);
+    }
+
+    TEST_CASE("Loading a save resimulates the same ticks") {
+        GekkoWorld* world = MakeScene();
+        int count = 0;
+        for (int tick = 0; tick < 30; tick++) {
+            gekko_world_step(world, &count);
+        }
+        unsigned int length = 0;
+        const unsigned char* data = gekko_world_save(world, &length);
+        std::vector<unsigned char> saved(data, data + length);
+
+        std::vector<unsigned int> first;
+        for (int tick = 0; tick < 60; tick++) {
+            gekko_world_step(world, &count);
+            first.push_back(gekko_world_checksum(world));
+        }
+        REQUIRE(gekko_world_load(world, saved.data(), unsigned(saved.size())));
+        for (int tick = 0; tick < 60; tick++) {
+            gekko_world_step(world, &count);
+            REQUIRE(gekko_world_checksum(world) == first[tick]);
+        }
+        CHECK_FALSE(gekko_world_load(world, saved.data(), 3));
+        gekko_world_destroy(&world);
+    }
+
+    TEST_CASE("Contacts start and end as events") {
+        GekkoWorld* world = MakeScene();
+        int count = 0;
+        int started = 0;
+        for (int tick = 0; tick < 120; tick++) {
+            GekkoWorldEvent** events = gekko_world_step(world, &count);
+            for (int i = 0; i < count; i++) {
+                started += events[i]->type == GekkoContactStarted;
+            }
+        }
+        CHECK(started > 0);
+        gekko_world_contacts(world, &count);
+        CHECK(count > 0);
+        gekko_world_destroy(&world);
+    }
+
+    TEST_CASE("A character moves and lands") {
+        GekkoWorld* world = MakeScene();
+        GekkoBodyConfig config =
+            gekko_body_config(GekkoKinematicBody, gekko_vec3(GEKKO_FIXED(-20), GEKKO_FIXED(2), 0));
+        int character = gekko_body_create(world, &config);
+        GekkoShapeConfig capsule = gekko_capsule(GEKKO_FIXED_ONE / 2, GEKKO_FIXED(2));
+        gekko_shape_add(world, character, &capsule);
+
+        GekkoMoveConfig move = gekko_move_config(gekko_vec3(0, GEKKO_FIXED_ONE, 0));
+        GekkoVec3 velocity = gekko_vec3(0, 0, 0);
+        GekkoMoveResult result{};
+        for (int tick = 0; tick < 60; tick++) {
+            velocity.y -= GEKKO_FIXED(10) / 60;
+            result = gekko_body_move(world, character, velocity, &move);
+            velocity = result.velocity;
+        }
+        CHECK(result.on_floor);
+        CHECK(gekko_body_position(world, character).y > 0);
+
+        GekkoQueryHit hit;
+        GekkoQueryFilter filter = gekko_query_filter(GEKKO_ALL_LAYERS);
+        filter.exclude_body = character;
+        CHECK(gekko_query_ray(world,
+                              gekko_vec3(GEKKO_FIXED(-20), GEKKO_FIXED(5), 0),
+                              gekko_vec3(GEKKO_FIXED(-20), GEKKO_FIXED(-5), 0),
+                              &filter,
+                              &hit));
+        CHECK(hit.normal.y == GEKKO_FIXED_ONE);
+        gekko_world_destroy(&world);
+    }
+
+    TEST_CASE("Deterministic math") {
+        CHECK(gekko_fixed_mul(GEKKO_FIXED(3), GEKKO_FIXED_ONE / 2) == GEKKO_FIXED_ONE * 3 / 2);
+        CHECK(gekko_fixed_div(GEKKO_FIXED(3), GEKKO_FIXED(2)) == GEKKO_FIXED_ONE * 3 / 2);
+        CHECK(gekko_fixed_div(GEKKO_FIXED(3), 0) == 0);
+        CHECK(gekko_fixed_sqrt(GEKKO_FIXED(9)) == GEKKO_FIXED(3));
+        CHECK(gekko_fixed_sin(GEKKO_FIXED(90)) == GEKKO_FIXED_ONE);
+        CHECK(gekko_fixed_cos(GEKKO_FIXED(180)) == -GEKKO_FIXED_ONE);
+        GekkoBasis turned = gekko_basis_euler(gekko_vec3(0, 0, GEKKO_FIXED(90)));
+        CHECK(turned.x.y == GEKKO_FIXED_ONE);
+    }
+}

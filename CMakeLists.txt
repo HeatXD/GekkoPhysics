@@ -11,12 +11,18 @@ option(GEKKOPHYSICS_BUILD_EXAMPLES "Build the examples" OFF)
 
 include(cmake/PatchFpm.cmake)
 
-add_library(GekkoPhysics STATIC
+add_library(GekkoPhysics
     src/gekko_algo.cpp
     src/gekko_physics.cpp
+    src/gekkophysics.cpp
 )
-target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
-target_include_directories(GekkoPhysics PRIVATE thirdparty/xxhash)
+target_include_directories(GekkoPhysics PUBLIC include)
+target_include_directories(GekkoPhysics PRIVATE include/private ${FPM_PATCHED} thirdparty/xxhash)
+if(BUILD_SHARED_LIBS)
+    target_compile_definitions(GekkoPhysics PRIVATE GEKKOPHYSICS_DLL_EXPORT)
+else()
+    target_compile_definitions(GekkoPhysics PUBLIC GEKKOPHYSICS_STATIC)
+endif()
 
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
@@ -29,16 +35,17 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_fixed_point_tests.cpp
         tests/gekko_save_tests.cpp
         tests/gekko_world_tests.cpp
+        tests/gekkophysics_tests.cpp
         tests/gekko_query_tests.cpp
     )
-    target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
+    target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest include/private ${FPM_PATCHED})
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)
     add_test(NAME GekkoPhysicsTests COMMAND GekkoPhysicsTests)
 endif()
 
 if(GEKKOPHYSICS_BUILD_BENCHMARKS)
     add_executable(GekkoPhysicsBenchmark benchmarks/benchmark.cpp)
-    target_include_directories(GekkoPhysicsBenchmark PRIVATE tests)
+    target_include_directories(GekkoPhysicsBenchmark PRIVATE tests include/private ${FPM_PATCHED})
     target_link_libraries(GekkoPhysicsBenchmark PRIVATE GekkoPhysics)
 endif()
 
