@@ -8,6 +8,7 @@ namespace {
 const int MIN_CELL_SHIFT = 8;
 const int32_t MAX_CELL_SPAN = 4;
 
+// Only spreads cells over buckets, so xxHash is overkill here and measurably slower.
 uint32_t CellHash(int32_t x, int32_t y, int32_t z) {
     uint64_t hash = (uint64_t(uint32_t(x)) | uint64_t(uint32_t(y)) << 32) * 0x9e3779b97f4a7c15ull;
     hash ^= uint64_t(uint32_t(z)) * 0xc2b2ae3d27d4eb4full;
