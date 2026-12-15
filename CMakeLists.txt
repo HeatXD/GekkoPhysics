@@ -18,6 +18,7 @@ add_library(GekkoPhysics STATIC
     src/gekko_broadphase.cpp
     src/gekko_character.cpp
     src/gekko_contacts.cpp
+    src/gekko_debug_draw.cpp
     src/gekko_physics.cpp
     src/gekko_queries.cpp
     src/gekko_save.cpp
