@@ -501,6 +501,8 @@ template <typename Q, typename T> class SparseSet {
 };
 
 template <typename T> void save_vec(Vec<T>& vec, MemStream& stream) {
+    static_assert(std::has_unique_object_representations_v<T>,
+                  "saved types must not contain padding, or identical worlds save different bytes");
     stream.write_chunk(&vec._size, sizeof(uint32_t));
     stream.write_chunk(vec._data, vec._size * sizeof(T));
 }
