@@ -19,6 +19,7 @@ namespace GekkoPhysics {
 			Sphere,
 			Capsule,
 		} type = None;
+		uint8_t padding = 0;
 	};
 
 	struct ShapeGroup {
@@ -26,6 +27,7 @@ namespace GekkoPhysics {
 		Identifier link_shapes = INVALID_ID;
 		uint32_t layer = 0, mask = 0;
 		bool is_trigger = false;
+		uint8_t padding[3] = {};
 	};
 
 	struct Body {
@@ -38,6 +40,7 @@ namespace GekkoPhysics {
 		Identifier link_shape_groups = INVALID_ID;
 
 		bool is_static = false;
+		uint8_t padding = 0;
 	};
 
 	struct Link {
@@ -55,6 +58,7 @@ namespace GekkoPhysics {
 		Vec3 point;
 		Unit depth;
 		bool is_trigger = false;
+		uint8_t padding[3] = {};
 	};
 
 	class World {
