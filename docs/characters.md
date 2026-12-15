@@ -22,7 +22,19 @@ if (result.on_floor && jump) {
 }
 ```
 
-Feed `result.velocity` into the next move. `on_floor`, `on_wall`, `on_ceiling` and `floor_normal` say what the body touched. In the move config, `floor_max_angle` sets which slopes count as floor, and `snap_length` keeps the body on the floor walking down steps and slopes. The body's own velocity is left alone.
+Feed `result.velocity` into the next move. `on_floor`, `on_wall`, `on_ceiling`, `floor_normal` and `wall_normal` say what the body touched. In the move config, `floor_max_angle` sets which slopes count as floor, and `snap_length` keeps the body on the floor walking down steps and slopes. The body's own velocity is left alone.
+
+`gekko_body_move_hits` lists every hit of the last move in order, like Godot's `get_slide_collision`: the body and shape, the point, the normal, the `travel` before the hit and the `remainder` left at it. The list belongs to the world and stays valid until the next move. Dynamic bodies are not pushed by a move; push them yourself:
+
+```c
+int count = 0;
+const GekkoMoveHit* hits = gekko_body_move_hits(world, &count);
+for (int i = 0; i < count; i++) {
+    if (gekko_body_user_data(world, hits[i].body) == CRATE) {
+        gekko_body_set_velocity(world, hits[i].body, push);
+    }
+}
+```
 
 ## Queries
 

@@ -183,11 +183,21 @@ typedef struct GekkoMoveConfig {
 typedef struct GekkoMoveResult {
     GekkoVec3 velocity; // the velocity left after sliding, to feed into the next move.
     GekkoVec3 floor_normal;
+    GekkoVec3 wall_normal;
     unsigned int collisions;
     bool on_floor;
     bool on_wall;
     bool on_ceiling;
 } GekkoMoveResult;
+
+typedef struct GekkoMoveHit {
+    int body;
+    int shape;
+    GekkoVec3 point;
+    GekkoVec3 normal;    // points out of the hit shape.
+    GekkoVec3 travel;    // how far the body moved before this hit.
+    GekkoVec3 remainder; // the motion left at this hit, before sliding.
+} GekkoMoveHit;
 
 typedef struct GekkoDebugDraw {
     // positions and sizes are in floats, for drawing only.
@@ -273,6 +283,10 @@ GEKKOPHYSICS_API GekkoMoveResult gekko_body_move(GekkoWorld* world,
                                                  int body,
                                                  GekkoVec3 velocity,
                                                  const GekkoMoveConfig* config);
+
+// every hit of the last move in order, including the floor snap.
+// the memory is owned by the world and stays valid until the next move.
+GEKKOPHYSICS_API const GekkoMoveHit* gekko_body_move_hits(GekkoWorld* world, int* count);
 
 // adds a shape to a body and returns its handle, or GEKKO_INVALID when the body is missing.
 GEKKOPHYSICS_API int gekko_shape_add(GekkoWorld* world, int body, const GekkoShapeConfig* config);

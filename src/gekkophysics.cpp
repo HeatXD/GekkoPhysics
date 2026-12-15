@@ -14,6 +14,7 @@ struct GekkoWorld {
     std::vector<GekkoContact*> contact_list;
     Vec<uint8_t> state;
     Vec<ShapeId> overlaps;
+    std::vector<GekkoMoveHit> move_hits;
 
     explicit GekkoWorld(const WorldDef& def) : world(def) {}
 };
@@ -419,12 +420,27 @@ gekko_body_move(GekkoWorld* world, int body, GekkoVec3 velocity, const GekkoMove
         def.snap_length = ToUnit(config->snap_length);
     }
     MoveResult moved = world->world.MoveAndSlide(body, ToVec(velocity), def);
+    world->move_hits.clear();
+    for (const MoveHit& hit : world->world.GetMoveHits()) {
+        world->move_hits.push_back(GekkoMoveHit{hit.body,
+                                                hit.shape,
+                                                ToGekko(hit.point),
+                                                ToGekko(hit.normal),
+                                                ToGekko(hit.travel),
+                                                ToGekko(hit.remainder)});
+    }
     return GekkoMoveResult{ToGekko(moved.velocity),
                            ToGekko(moved.floor_normal),
+                           ToGekko(moved.wall_normal),
                            moved.collisions,
                            moved.on_floor,
                            moved.on_wall,
                            moved.on_ceiling};
+}
+
+const GekkoMoveHit* gekko_body_move_hits(GekkoWorld* world, int* count) {
+    *count = int(world->move_hits.size());
+    return world->move_hits.data();
 }
 
 int gekko_shape_add(GekkoWorld* world, int body, const GekkoShapeConfig* config) {

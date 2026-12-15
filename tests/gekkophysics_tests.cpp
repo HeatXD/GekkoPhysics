@@ -164,6 +164,72 @@ TEST_SUITE("C API") {
         gekko_world_destroy(&world);
     }
 
+    TEST_CASE("A character reports the box it walks into and can push it") {
+        GekkoWorld* world = nullptr;
+        GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+        gekko_world_create(&world, &config);
+        GekkoBodyConfig ground =
+            gekko_body_config(GekkoStaticBody, gekko_vec3(0, -GEKKO_FIXED_ONE, 0));
+        GekkoShapeConfig floor_box =
+            gekko_box(gekko_vec3(GEKKO_FIXED(50), GEKKO_FIXED_ONE, GEKKO_FIXED(50)));
+        int floor = gekko_body_create(world, &ground);
+        gekko_shape_add(world, floor, &floor_box);
+
+        GekkoBodyConfig crate_config =
+            gekko_body_config(GekkoDynamicBody, gekko_vec3(GEKKO_FIXED(3), GEKKO_FIXED_ONE / 2, 0));
+        int crate = gekko_body_create(world, &crate_config);
+        GekkoShapeConfig crate_box =
+            gekko_box(gekko_vec3(GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2));
+        int crate_shape = gekko_shape_add(world, crate, &crate_box);
+
+        GekkoBodyConfig player_config =
+            gekko_body_config(GekkoKinematicBody, gekko_vec3(0, GEKKO_FIXED_ONE, 0));
+        int player = gekko_body_create(world, &player_config);
+        GekkoShapeConfig capsule = gekko_capsule(GEKKO_FIXED_ONE / 2, GEKKO_FIXED(2));
+        gekko_shape_add(world, player, &capsule);
+
+        GekkoMoveConfig move = gekko_move_config(gekko_vec3(0, GEKKO_FIXED_ONE, 0));
+        GekkoVec3 velocity = gekko_vec3(0, 0, 0);
+        GekkoMoveResult result{};
+        GekkoMoveHit pushed{};
+        bool found = false;
+        int count = 0;
+        for (int tick = 0; tick < 60 && !found; tick++) {
+            velocity.x = GEKKO_FIXED(4);
+            velocity.y -= GEKKO_FIXED(10) / 60;
+            result = gekko_body_move(world, player, velocity, &move);
+            velocity = result.velocity;
+            const GekkoMoveHit* hits = gekko_body_move_hits(world, &count);
+            CHECK(count == int(result.collisions));
+            for (int i = 0; i < count; i++) {
+                if (hits[i].body == crate) {
+                    pushed = hits[i];
+                    found = true;
+                }
+            }
+            gekko_world_step(world, &count);
+        }
+        REQUIRE(found);
+        CHECK(pushed.shape == crate_shape);
+        CHECK(pushed.normal.x == -GEKKO_FIXED_ONE);
+        CHECK(pushed.point.x > GEKKO_FIXED(2));
+        CHECK(pushed.remainder.x > 0);
+        CHECK(result.on_wall);
+        CHECK(result.wall_normal.x == -GEKKO_FIXED_ONE);
+
+        GekkoFixed before = gekko_body_position(world, crate).x;
+        gekko_body_set_velocity(world, crate, gekko_vec3(GEKKO_FIXED(4), 0, 0));
+        gekko_world_step(world, &count);
+        CHECK(gekko_body_position(world, crate).x > before);
+
+        gekko_body_move(world, player, gekko_vec3(-GEKKO_FIXED(4), 0, 0), &move);
+        const GekkoMoveHit* hits = gekko_body_move_hits(world, &count);
+        REQUIRE(count == 1);
+        CHECK(hits[0].body == floor);
+        CHECK(hits[0].normal.y == GEKKO_FIXED_ONE);
+        gekko_world_destroy(&world);
+    }
+
     TEST_CASE("Deterministic math") {
         CHECK(gekko_fixed_mul(GEKKO_FIXED(3), GEKKO_FIXED_ONE / 2) == GEKKO_FIXED_ONE * 3 / 2);
         CHECK(gekko_fixed_div(GEKKO_FIXED(3), GEKKO_FIXED(2)) == GEKKO_FIXED_ONE * 3 / 2);

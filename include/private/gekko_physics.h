@@ -178,9 +178,20 @@ struct MoveDef {
     Unit snap_length = Unit{1} / Unit{10};
 };
 
+struct MoveHit {
+    BodyId body = INVALID_ID;
+    ShapeId shape = INVALID_ID;
+    Vec3 point;
+    // Points out of the hit shape.
+    Vec3 normal;
+    Vec3 travel;
+    Vec3 remainder;
+};
+
 struct MoveResult {
     Vec3 velocity;
     Vec3 floor_normal;
+    Vec3 wall_normal;
     uint32_t collisions = 0;
     bool on_floor = false;
     bool on_wall = false;
@@ -242,6 +253,8 @@ class World {
     // Moves the body by velocity for one tick, sliding along what it hits, and returns the velocity
     // left after sliding. Meant for kinematic bodies whose own velocity stays zero.
     MoveResult MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def = {});
+    // Every hit of the last MoveAndSlide in order, including the floor snap.
+    const Vec<MoveHit>& GetMoveHits() const;
     bool ShapeCast(const ShapeDef& shape,
                    const Mat3& rotation,
                    const Vec3& from,
@@ -291,6 +304,7 @@ class World {
     Vec<ContactEvent> _begins;
     Vec<ContactEvent> _ends;
     Vec<ContactEvent> _pending_ends;
+    Vec<MoveHit> _move_hits;
 
     Vec<Proxy> _proxies;
     Vec<WorldShape> _world_shapes;
