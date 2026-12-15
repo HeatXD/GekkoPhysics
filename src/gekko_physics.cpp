@@ -1404,22 +1404,18 @@ void World::UpdateEvents() {
 }
 
 void World::SolveVelocities() {
-    const uint32_t count = _contacts.size();
-    _contact_bodies.resize(size_t(count) * 2);
-    _solver_contacts.resize(count);
-
-    for (uint32_t i = 0; i < count; i++) {
+    _solver_contacts.clear();
+    Body* bodies = _bodies.begin();
+    for (uint32_t i = 0; i < _contacts.size(); i++) {
         const Contact& contact = _contacts[i];
-        SolverContact& solver = _solver_contacts[i];
-        solver = SolverContact();
         if (contact.is_trigger) {
             continue;
         }
-        Body& a = _bodies.get(contact.body_a);
-        Body& b = _bodies.get(contact.body_b);
-        _contact_bodies[i * 2] = &a;
-        _contact_bodies[i * 2 + 1] = &b;
-
+        const uint32_t index_a = _bodies.dense_index(contact.body_a);
+        const uint32_t index_b = _bodies.dense_index(contact.body_b);
+        Body& a = bodies[index_a];
+        Body& b = bodies[index_b];
+        SolverContact solver;
         solver.inverse_mass_a = a.IsSleeping() ? ZERO : a.inverse_mass;
         solver.inverse_mass_b = b.IsSleeping() ? ZERO : b.inverse_mass;
         Unit inverse_mass = solver.inverse_mass_a + solver.inverse_mass_b;
@@ -1428,10 +1424,16 @@ void World::SolveVelocities() {
         }
         const Shape& shape_a = _shapes.get(contact.shape_a);
         const Shape& shape_b = _shapes.get(contact.shape_b);
-        solver.active = true;
+        solver.normal = contact.normal;
+        solver.body_a = index_a;
+        solver.body_b = index_b;
+        solver.contact = i;
         solver.mass = ONE / inverse_mass;
         solver.friction = sqrt(shape_a.friction * shape_b.friction);
         solver.target = (b.position - a.position).Dot(contact.normal) + contact.depth;
+        solver.normal_impulse = contact.normal_impulse;
+        solver.tangent_impulses[0] = contact.tangent_impulses[0];
+        solver.tangent_impulses[1] = contact.tangent_impulses[1];
 
         Unit approach = (b.velocity - a.velocity).Dot(contact.normal);
         Unit restitution = std::max(shape_a.restitution, shape_b.restitution);
@@ -1445,68 +1447,76 @@ void World::SolveVelocities() {
                     solver.tangents[1] * contact.tangent_impulses[1];
         a.velocity -= warm * solver.inverse_mass_a;
         b.velocity += warm * solver.inverse_mass_b;
+        _solver_contacts.push_back(solver);
     }
 
+    _solver_vectors.resize(_bodies.size());
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        _solver_vectors[i] = bodies[i].velocity;
+    }
+    Vec3* velocities = _solver_vectors.data();
     const uint8_t tangent_count = IsPlanar() ? 1 : 2;
     for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
-        for (uint32_t i = 0; i < count; i++) {
-            SolverContact& solver = _solver_contacts[i];
-            if (!solver.active) {
-                continue;
-            }
-            Contact& contact = _contacts[i];
-            const Vec3& normal = contact.normal;
-            Body& a = *_contact_bodies[i * 2];
-            Body& b = *_contact_bodies[i * 2 + 1];
-
+        for (SolverContact& solver : _solver_contacts) {
+            Vec3& a = velocities[solver.body_a];
+            Vec3& b = velocities[solver.body_b];
             auto apply = [&](const Vec3& direction, Unit impulse) {
-                a.velocity -= direction * (impulse * solver.inverse_mass_a);
-                b.velocity += direction * (impulse * solver.inverse_mass_b);
+                a -= direction * (impulse * solver.inverse_mass_a);
+                b += direction * (impulse * solver.inverse_mass_b);
             };
 
-            Unit speed = (b.velocity - a.velocity).Dot(normal);
+            Unit speed = (b - a).Dot(solver.normal);
             Unit impulse = (solver.bounce - speed) * solver.mass;
-            Unit total = std::max(contact.normal_impulse + impulse, ZERO);
-            apply(normal, total - contact.normal_impulse);
-            contact.normal_impulse = total;
+            Unit total = std::max(solver.normal_impulse + impulse, ZERO);
+            apply(solver.normal, total - solver.normal_impulse);
+            solver.normal_impulse = total;
 
-            Unit limit = solver.friction * contact.normal_impulse;
+            Unit limit = solver.friction * solver.normal_impulse;
             for (uint8_t t = 0; t < tangent_count; t++) {
                 const Vec3& tangent = solver.tangents[t];
-                Unit slide = (b.velocity - a.velocity).Dot(tangent);
+                Unit slide = (b - a).Dot(tangent);
                 Unit friction =
-                    clamp(contact.tangent_impulses[t] - slide * solver.mass, ZERO - limit, limit);
-                apply(tangent, friction - contact.tangent_impulses[t]);
-                contact.tangent_impulses[t] = friction;
+                    clamp(solver.tangent_impulses[t] - slide * solver.mass, ZERO - limit, limit);
+                apply(tangent, friction - solver.tangent_impulses[t]);
+                solver.tangent_impulses[t] = friction;
             }
         }
+    }
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        bodies[i].velocity = velocities[i];
+    }
+    for (const SolverContact& solver : _solver_contacts) {
+        Contact& contact = _contacts[solver.contact];
+        contact.normal_impulse = solver.normal_impulse;
+        contact.tangent_impulses[0] = solver.tangent_impulses[0];
+        contact.tangent_impulses[1] = solver.tangent_impulses[1];
     }
 }
 
 void World::SolvePositions() {
+    Body* bodies = _bodies.begin();
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        _solver_vectors[i] = bodies[i].position;
+    }
+    Vec3* positions = _solver_vectors.data();
     for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
-        for (uint32_t i = 0; i < _contacts.size(); i++) {
-            const SolverContact& solver = _solver_contacts[i];
-            if (!solver.active) {
-                continue;
-            }
-            const Vec3& normal = _contacts[i].normal;
-            Body& a = *_contact_bodies[i * 2];
-            Body& b = *_contact_bodies[i * 2 + 1];
-
-            Unit depth = solver.target - (b.position - a.position).Dot(normal);
+        for (const SolverContact& solver : _solver_contacts) {
+            Vec3& a = positions[solver.body_a];
+            Vec3& b = positions[solver.body_b];
+            Unit depth = solver.target - (b - a).Dot(solver.normal);
             Unit error = depth - POSITION_SLOP;
             if (error <= ZERO) {
                 continue;
             }
             Unit push = error * POSITION_CORRECTION * solver.mass;
-            a.position -= normal * (push * solver.inverse_mass_a);
-            b.position += normal * (push * solver.inverse_mass_b);
+            a -= solver.normal * (push * solver.inverse_mass_a);
+            b += solver.normal * (push * solver.inverse_mass_b);
         }
     }
-    for (Body& body : _bodies) {
-        if (body.IsAwakeDynamic()) {
-            body.position = ClampVec(body.position, MAX_COORDINATE);
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        bodies[i].position = positions[i];
+        if (bodies[i].IsAwakeDynamic()) {
+            bodies[i].position = ClampVec(bodies[i].position, MAX_COORDINATE);
         }
     }
 }

@@ -420,14 +420,19 @@ class World {
     };
 
     struct SolverContact {
-        bool active = false;
+        Vec3 normal;
+        Vec3 tangents[2];
         Unit inverse_mass_a{0};
         Unit inverse_mass_b{0};
         Unit mass{0};
         Unit friction{0};
         Unit target{0};
         Unit bounce{0};
-        Vec3 tangents[2];
+        Unit normal_impulse{0};
+        Unit tangent_impulses[2] = {Unit{0}, Unit{0}};
+        uint32_t body_a = 0;
+        uint32_t body_b = 0;
+        uint32_t contact = 0;
     };
 
     WorldDef _def;
@@ -456,7 +461,7 @@ class World {
     std::vector<uint32_t> _pair_order;
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
-    std::vector<Body*> _contact_bodies;
+    std::vector<Vec3> _solver_vectors;
     std::vector<int32_t> _island_parents;
     std::vector<uint8_t> _island_still_ticks;
 
