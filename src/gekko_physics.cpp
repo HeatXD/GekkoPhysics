@@ -75,7 +75,7 @@ Mat3 ReadMat3(StateReader& reader) {
     Mat3 m;
     if (reader.Read() != 0) {
         for (Vec3& column : m.cols) {
-            column = ClampVec(ReadVec3(reader), 1);
+            column = ClampVec(ReadVec3(reader), 2);
         }
     }
     return m;
@@ -177,7 +177,7 @@ Contact ReadContact(StateReader& reader) {
     contact.body_b = ReadId(reader);
     contact.shape_a = ReadId(reader);
     contact.shape_b = ReadId(reader);
-    contact.normal = ClampVec(ReadVec3(reader), 1);
+    contact.normal = ClampVec(ReadVec3(reader), 2);
     contact.point = ClampVec(ReadVec3(reader), MAX_COORDINATE);
     contact.depth = ClampUnit(ReadUnit(reader), MAX_SHAPE_SIZE * 4);
     contact.normal_impulse = ClampUnit(ReadUnit(reader), MAX_SPEED);
@@ -619,6 +619,10 @@ void World::UpdateSleep() {
 
 void World::IntegrateVelocities(Unit dt) {
     for (Body& body : _bodies) {
+        if (body.IsSleeping() && body.velocity != Vec3()) {
+            body.is_sleeping = false;
+            body.still_ticks = 0;
+        }
         if (!body.IsAwakeDynamic()) {
             continue;
         }

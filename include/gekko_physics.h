@@ -163,7 +163,7 @@ class World {
     const Body& GetBody(BodyId id) const;
     // Mass only matters for dynamic bodies and must be above zero.
     void SetMass(BodyId id, Unit mass);
-    // Call after moving a sleeping body or changing its velocity by hand.
+    // Call after moving a sleeping body by hand. Giving it a velocity wakes it on its own.
     void WakeBody(BodyId id);
     uint32_t BodyCount() const;
 
