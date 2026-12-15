@@ -794,19 +794,16 @@ bool World::Load(std::span<const uint8_t> data) {
         return false;
     }
     Vec3 gravity = ReadVec3(reader);
-    SparseSet<BodyId, Body> bodies;
-    SparseSet<ShapeGroupId, ShapeGroup> groups;
-    SparseSet<ShapeId, Shape> shapes;
-    if (!bodies.read(reader, ReadBody) || !groups.read(reader, ReadGroup) ||
-        !shapes.read(reader, ReadShape)) {
+    if (!_loaded_bodies.read(reader, ReadBody) || !_loaded_groups.read(reader, ReadGroup) ||
+        !_loaded_shapes.read(reader, ReadShape)) {
         return false;
     }
-    Vec<Contact> contacts;
+    _loaded_contacts.clear();
     const uint32_t contact_count = reader.ReadCount(MAX_SAVED_CONTACTS);
     for (uint32_t i = 0; i < contact_count && !reader.Failed(); i++) {
-        contacts.push_back(ReadContact(reader));
+        _loaded_contacts.push_back(ReadContact(reader));
     }
-    Vec<ContactEvent> pending_ends;
+    _loaded_ends.clear();
     const uint32_t pending_count = reader.ReadCount(MAX_SAVED_CONTACTS);
     for (uint32_t i = 0; i < pending_count && !reader.Failed(); i++) {
         ContactEvent event;
@@ -817,18 +814,19 @@ bool World::Load(std::span<const uint8_t> data) {
         event.shape_a = ReadId(reader);
         event.shape_b = ReadId(reader);
         event.is_trigger = reader.ReadCount(1) != 0;
-        pending_ends.push_back(event);
+        _loaded_ends.push_back(event);
     }
-    if (reader.Failed() || !reader.AtEnd() || !IsConsistent(bodies, groups, shapes, contacts)) {
+    if (reader.Failed() || !reader.AtEnd() ||
+        !IsConsistent(_loaded_bodies, _loaded_groups, _loaded_shapes, _loaded_contacts)) {
         return false;
     }
 
     _def.gravity = ClampVec(gravity, MAX_SPEED);
-    _bodies = bodies;
-    _groups = groups;
-    _shapes = shapes;
-    _contacts = contacts;
-    _pending_ends = pending_ends;
+    std::swap(_bodies, _loaded_bodies);
+    std::swap(_groups, _loaded_groups);
+    std::swap(_shapes, _loaded_shapes);
+    std::swap(_contacts, _loaded_contacts);
+    std::swap(_pending_ends, _loaded_ends);
     _begins.clear();
     _ends.clear();
     return true;
