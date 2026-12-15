@@ -16,6 +16,7 @@ add_library(GekkoPhysics STATIC
     src/gekko_physics.cpp
 )
 target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
+target_include_directories(GekkoPhysics PRIVATE thirdparty/xxhash)
 
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
@@ -24,6 +25,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_algo_tests.cpp
         tests/gekko_determinism_tests.cpp
         tests/gekko_fixed_point_tests.cpp
+        tests/gekko_save_tests.cpp
     )
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)

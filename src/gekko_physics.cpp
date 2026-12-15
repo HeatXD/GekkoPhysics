@@ -4,6 +4,9 @@
 
 #include <algorithm>
 
+#define XXH_INLINE_ALL
+#include "xxhash.h"
+
 namespace GekkoPhysics {
 namespace {
 const Unit ZERO{0};
@@ -32,6 +35,177 @@ uint64_t PairKey(ShapeId a, ShapeId b) {
     uint64_t low = uint32_t(a < b ? a : b);
     uint64_t high = uint32_t(a < b ? b : a);
     return (low << 32) | high;
+}
+
+const uint64_t SAVE_VERSION = 1;
+const uint32_t MAX_SAVED_CONTACTS = 1u << 24;
+
+void WriteUnit(StateWriter& writer, Unit value) {
+    writer.WriteSigned(value.raw_value());
+}
+
+Unit ReadUnit(StateReader& reader) {
+    return Unit::from_raw_value(reader.ReadSigned());
+}
+
+void WriteVec3(StateWriter& writer, const Vec3& v) {
+    WriteUnit(writer, v.x);
+    WriteUnit(writer, v.y);
+    WriteUnit(writer, v.z);
+}
+
+Vec3 ReadVec3(StateReader& reader) {
+    Unit x = ReadUnit(reader);
+    Unit y = ReadUnit(reader);
+    Unit z = ReadUnit(reader);
+    return Vec3(x, y, z);
+}
+
+void WriteMat3(StateWriter& writer, const Mat3& m) {
+    bool identity = m == Mat3();
+    writer.Write(identity ? 0 : 1);
+    if (!identity) {
+        for (const Vec3& column : m.cols) {
+            WriteVec3(writer, column);
+        }
+    }
+}
+
+Mat3 ReadMat3(StateReader& reader) {
+    Mat3 m;
+    if (reader.Read() != 0) {
+        for (Vec3& column : m.cols) {
+            column = ClampVec(ReadVec3(reader), 1);
+        }
+    }
+    return m;
+}
+
+void WriteId(StateWriter& writer, int32_t id) {
+    writer.Write(uint64_t(int64_t(id) + 1));
+}
+
+int32_t ReadId(StateReader& reader) {
+    return int32_t(int64_t(reader.ReadCount(uint32_t(INT32_MAX))) - 1);
+}
+
+template <typename E> E ReadEnum(StateReader& reader, E last) {
+    return E(reader.ReadCount(uint32_t(last)));
+}
+
+void WriteBody(StateWriter& writer, const Body& body) {
+    WriteVec3(writer, body.position);
+    WriteVec3(writer, body.velocity);
+    WriteMat3(writer, body.rotation);
+    WriteUnit(writer, body.inverse_mass);
+    WriteUnit(writer, body.gravity_scale);
+    WriteUnit(writer, body.linear_damping);
+    writer.Write(body.user_data);
+    WriteId(writer, body.first_shape);
+    writer.Write(uint64_t(body.type));
+}
+
+void ReadBody(StateReader& reader, Body& body) {
+    body.position = ClampVec(ReadVec3(reader), MAX_COORDINATE);
+    body.velocity = ClampVec(ReadVec3(reader), MAX_SPEED);
+    body.rotation = ReadMat3(reader);
+    body.inverse_mass = clamp(ReadUnit(reader), ZERO, ONE / MIN_MASS);
+    body.gravity_scale = ClampUnit(ReadUnit(reader), MAX_SPEED);
+    body.linear_damping = clamp(ReadUnit(reader), ZERO, Unit{MAX_SPEED});
+    body.user_data = reader.Read();
+    body.first_shape = ReadId(reader);
+    body.type = ReadEnum(reader, BodyType::Dynamic);
+}
+
+void WriteShape(StateWriter& writer, const Shape& shape) {
+    WriteVec3(writer, shape.center);
+    WriteMat3(writer, shape.rotation);
+    WriteVec3(writer, shape.half_extents);
+    WriteUnit(writer, shape.radius);
+    WriteUnit(writer, shape.height);
+    WriteUnit(writer, shape.friction);
+    WriteUnit(writer, shape.restitution);
+    WriteId(writer, shape.body);
+    WriteId(writer, shape.next_shape);
+    writer.Write(shape.layer);
+    writer.Write(shape.mask);
+    writer.Write(uint64_t(shape.type));
+    writer.Write(shape.is_trigger ? 1 : 0);
+}
+
+void ReadShape(StateReader& reader, Shape& shape) {
+    shape.center = ClampVec(ReadVec3(reader), MAX_SHAPE_SIZE);
+    shape.rotation = ReadMat3(reader);
+    Vec3 half_extents = ReadVec3(reader);
+    shape.half_extents =
+        Vec3(ClampSize(half_extents.x), ClampSize(half_extents.y), ClampSize(half_extents.z));
+    shape.radius = ClampSize(ReadUnit(reader));
+    shape.height = clamp(ReadUnit(reader), shape.radius * 2, Unit{MAX_SHAPE_SIZE});
+    shape.friction = clamp(ReadUnit(reader), ZERO, Unit{MAX_SHAPE_SIZE});
+    shape.restitution = clamp(ReadUnit(reader), ZERO, ONE);
+    shape.body = ReadId(reader);
+    shape.next_shape = ReadId(reader);
+    shape.layer = reader.ReadCount(UINT32_MAX);
+    shape.mask = reader.ReadCount(UINT32_MAX);
+    shape.type = ReadEnum(reader, ShapeType::Capsule);
+    shape.is_trigger = reader.ReadCount(1) != 0;
+}
+
+void WriteContact(StateWriter& writer, const Contact& contact) {
+    WriteId(writer, contact.body_a);
+    WriteId(writer, contact.body_b);
+    WriteId(writer, contact.shape_a);
+    WriteId(writer, contact.shape_b);
+    WriteVec3(writer, contact.normal);
+    WriteVec3(writer, contact.point);
+    WriteUnit(writer, contact.depth);
+    WriteUnit(writer, contact.normal_impulse);
+    WriteUnit(writer, contact.tangent_impulses[0]);
+    WriteUnit(writer, contact.tangent_impulses[1]);
+    writer.Write(contact.is_trigger ? 1 : 0);
+}
+
+Contact ReadContact(StateReader& reader) {
+    Contact contact;
+    contact.body_a = ReadId(reader);
+    contact.body_b = ReadId(reader);
+    contact.shape_a = ReadId(reader);
+    contact.shape_b = ReadId(reader);
+    contact.normal = ClampVec(ReadVec3(reader), 1);
+    contact.point = ClampVec(ReadVec3(reader), MAX_COORDINATE);
+    contact.depth = ClampUnit(ReadUnit(reader), MAX_SHAPE_SIZE * 4);
+    contact.normal_impulse = ClampUnit(ReadUnit(reader), MAX_SPEED);
+    contact.tangent_impulses[0] = ClampUnit(ReadUnit(reader), MAX_SPEED);
+    contact.tangent_impulses[1] = ClampUnit(ReadUnit(reader), MAX_SPEED);
+    contact.is_trigger = reader.ReadCount(1) != 0;
+    return contact;
+}
+
+bool IsConsistent(const SparseSet<BodyId, Body>& bodies,
+                  const SparseSet<ShapeId, Shape>& shapes,
+                  const Vec<Contact>& contacts) {
+    uint32_t linked = 0;
+    for (uint32_t i = 0; i < bodies.size(); i++) {
+        BodyId body_id = bodies.entity_id(i);
+        uint32_t steps = 0;
+        for (ShapeId id = bodies.get(body_id).first_shape; id != INVALID_ID;
+             id = shapes.get(id).next_shape) {
+            if (!shapes.contains(id) || shapes.get(id).body != body_id || ++steps > shapes.size()) {
+                return false;
+            }
+            linked++;
+        }
+    }
+    if (linked != shapes.size()) {
+        return false;
+    }
+    for (const Contact& contact : contacts) {
+        if (!bodies.contains(contact.body_a) || !bodies.contains(contact.body_b) ||
+            !shapes.contains(contact.shape_a) || !shapes.contains(contact.shape_b)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 uint64_t PairKey(const Contact& contact) {
@@ -240,22 +414,63 @@ bool World::IsPlanar() const {
     return _def.dimensions == Dimensions::Two;
 }
 
-void World::Save(MemStream& stream) const {
-    stream.write_chunk(&_def.gravity, sizeof(Vec3));
-    const_cast<SparseSet<BodyId, Body>&>(_bodies).save(stream);
-    const_cast<SparseSet<ShapeId, Shape>&>(_shapes).save(stream);
-    save_vec(const_cast<Vec<Contact>&>(_contacts), stream);
+void World::Save(Vec<uint8_t>& out) const {
+    StateWriter writer(out);
+    writer.Write(SAVE_VERSION);
+    WriteVec3(writer, _def.gravity);
+    _bodies.write(writer, WriteBody);
+    _shapes.write(writer, WriteShape);
+    writer.Write(_contacts.size());
+    for (const Contact& contact : _contacts) {
+        WriteContact(writer, contact);
+    }
 }
 
-void World::Load(MemStream& stream) {
-    uint32_t size = 0;
-    const uint8_t* gravity = stream.read_chunk(size);
-    std::memcpy(&_def.gravity, gravity, sizeof(Vec3));
-    _bodies.load(stream);
-    _shapes.load(stream);
-    load_vec(_contacts, stream);
+bool World::Load(const uint8_t* data, size_t size) {
+    StateReader reader(data, size);
+    if (reader.Read() != SAVE_VERSION) {
+        return false;
+    }
+    Vec3 gravity = ReadVec3(reader);
+    SparseSet<BodyId, Body> bodies;
+    SparseSet<ShapeId, Shape> shapes;
+    if (!bodies.read(reader, ReadBody) || !shapes.read(reader, ReadShape)) {
+        return false;
+    }
+    Vec<Contact> contacts;
+    const uint32_t contact_count = reader.ReadCount(MAX_SAVED_CONTACTS);
+    for (uint32_t i = 0; i < contact_count && !reader.Failed(); i++) {
+        contacts.push_back(ReadContact(reader));
+    }
+    if (reader.Failed() || !reader.AtEnd() || !IsConsistent(bodies, shapes, contacts)) {
+        return false;
+    }
+
+    _def.gravity = ClampVec(gravity, MAX_SPEED);
+    _bodies = bodies;
+    _shapes = shapes;
+    _contacts = contacts;
     _begins.clear();
     _ends.clear();
+    return true;
+}
+
+void World::Save(MemStream& stream) const {
+    Vec<uint8_t> bytes;
+    Save(bytes);
+    stream.write_chunk(bytes.data(), bytes.size());
+}
+
+bool World::Load(MemStream& stream) {
+    uint32_t size = 0;
+    const uint8_t* data = stream.read_chunk(size);
+    return data && Load(data, size);
+}
+
+uint64_t World::Checksum() const {
+    Vec<uint8_t> bytes;
+    Save(bytes);
+    return XXH3_64bits(bytes.data(), bytes.size());
 }
 
 void World::Step() {

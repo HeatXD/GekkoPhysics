@@ -272,6 +272,78 @@ class MemStream {
     }
 };
 
+// Writes integers as variable-length bytes so small and zero values take one byte.
+class StateWriter {
+    Vec<uint8_t>& _out;
+
+  public:
+    explicit StateWriter(Vec<uint8_t>& out) : _out(out) {}
+
+    void Write(uint64_t value) {
+        while (value >= 0x80) {
+            _out.push_back(uint8_t(value) | 0x80);
+            value >>= 7;
+        }
+        _out.push_back(uint8_t(value));
+    }
+
+    void WriteSigned(int64_t value) {
+        Write((uint64_t(value) << 1) ^ uint64_t(value >> 63));
+    }
+};
+
+// Reads what StateWriter wrote. Running past the end or reading a malformed value sets failed.
+class StateReader {
+    const uint8_t* _data;
+    size_t _size;
+    size_t _offset = 0;
+    bool _failed = false;
+
+  public:
+    StateReader(const uint8_t* data, size_t size) : _data(data), _size(size) {}
+
+    uint64_t Read() {
+        uint64_t value = 0;
+        for (uint32_t shift = 0; shift < 64; shift += 7) {
+            if (_offset >= _size) {
+                _failed = true;
+                return 0;
+            }
+            uint8_t byte = _data[_offset++];
+            value |= uint64_t(byte & 0x7f) << shift;
+            if (!(byte & 0x80)) {
+                return value;
+            }
+        }
+        _failed = true;
+        return 0;
+    }
+
+    int64_t ReadSigned() {
+        uint64_t value = Read();
+        return int64_t(value >> 1) ^ -int64_t(value & 1);
+    }
+
+    // Reads a count and fails when it is above limit, so corrupt data cannot allocate without
+    // bound.
+    uint32_t ReadCount(uint32_t limit) {
+        uint64_t count = Read();
+        if (count > limit) {
+            _failed = true;
+            return 0;
+        }
+        return uint32_t(count);
+    }
+
+    bool Failed() const {
+        return _failed;
+    }
+
+    bool AtEnd() const {
+        return _offset == _size;
+    }
+};
+
 // SparseSet manages a collection of entities and their associated data.
 // It uses a signed integer type for IDs, with -1 representing an invalid ID.
 // Active entities are stored contiguously at the beginning of the dense vector.
@@ -450,6 +522,56 @@ template <typename Q, typename T> class SparseSet {
         load_vec(_sparse, stream);
         load_vec(_entities, stream);
         load_vec(_dense, stream);
+    }
+
+    template <typename Encode> void write(StateWriter& writer, Encode encode) const {
+        writer.Write(uint64_t(_next_id));
+        writer.Write(uint64_t(_active_count));
+        writer.Write(_free_ids.size());
+        for (Q id : _free_ids) {
+            writer.Write(uint64_t(id));
+        }
+        writer.Write(_dense.size());
+        for (uint32_t i = 0; i < _dense.size(); i++) {
+            writer.Write(uint64_t(_entities[i]));
+            encode(writer, _dense[i]);
+        }
+    }
+
+    template <typename Decode> bool read(StateReader& reader, Decode decode) {
+        clear();
+        const uint32_t limit = uint32_t(std::numeric_limits<Q>::max());
+        _next_id = Q(reader.ReadCount(limit));
+        const uint32_t active = reader.ReadCount(limit);
+        const uint32_t free_count = reader.ReadCount(uint32_t(_next_id));
+        for (uint32_t i = 0; i < free_count && !reader.Failed(); i++) {
+            _free_ids.push_back(Q(reader.ReadCount(uint32_t(_next_id) - 1)));
+        }
+        const uint32_t count = reader.ReadCount(uint32_t(_next_id));
+        if (reader.Failed() || active > count) {
+            return false;
+        }
+        for (uint32_t i = 0; i < uint32_t(_next_id); i++) {
+            _sparse.push_back(INVALID_ID);
+        }
+        for (uint32_t i = 0; i < count; i++) {
+            const uint64_t id = reader.Read();
+            T value{};
+            decode(reader, value);
+            if (reader.Failed() || id >= uint64_t(_next_id) || _sparse[Q(id)] != INVALID_ID) {
+                return false;
+            }
+            _sparse[Q(id)] = Q(i);
+            _entities.push_back(Q(id));
+            _dense.push_back(value);
+        }
+        for (Q id : _free_ids) {
+            if (_sparse[id] != INVALID_ID) {
+                return false;
+            }
+        }
+        _active_count = Q(active);
+        return true;
     }
 
     void print_kv() const {
