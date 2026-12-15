@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(GEKKOPHYSICS_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
+option(GEKKOPHYSICS_BUILD_BENCHMARKS "Build the benchmark" ${PROJECT_IS_TOP_LEVEL})
 option(GEKKOPHYSICS_BUILD_EXAMPLES "Build the raylib test scene" OFF)
 
 add_library(GekkoPhysics STATIC
@@ -24,6 +25,12 @@ if(GEKKOPHYSICS_BUILD_TESTS)
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)
     add_test(NAME GekkoPhysicsTests COMMAND GekkoPhysicsTests)
+endif()
+
+if(GEKKOPHYSICS_BUILD_BENCHMARKS)
+    add_executable(GekkoPhysicsBenchmark benchmarks/benchmark.cpp)
+    target_include_directories(GekkoPhysicsBenchmark PRIVATE tests)
+    target_link_libraries(GekkoPhysicsBenchmark PRIVATE GekkoPhysics)
 endif()
 
 if(GEKKOPHYSICS_BUILD_EXAMPLES)
