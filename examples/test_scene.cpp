@@ -1,42 +1,56 @@
+#include "gekko_physics.h"
 #include "raylib-cpp.hpp"
 #include "rlgl.h"
 
-#include "gekko_physics.h"
 #include <vector>
 
-static Vector3 ToRL(const GekkoMath::Vec3F& v) { return { v.x, v.y, v.z }; }
+static Vector3 ToRL(const GekkoMath::Vec3F& v) {
+    return {v.x, v.y, v.z};
+}
 
 class RaylibDebugDraw : public GekkoPhysics::DebugDraw {
     using Vec3F = GekkoMath::Vec3F;
     using Mat3F = GekkoMath::Mat3F;
 
-    static constexpr ::Color COL_SHAPE      = { 30, 60, 180, 255 };    // strong blue
-    static constexpr ::Color COL_SHAPE_FILL = { 30, 60, 180, 50 };
-    static constexpr ::Color COL_AABB       = { 0, 160, 0, 255 };      // green
-    static constexpr ::Color COL_CONTACT    = { 220, 0, 0, 255 };      // red
-    static constexpr ::Color COL_NORMAL     = { 200, 0, 0, 255 };      // red (same as contact)
-    static constexpr ::Color COL_LINE       = { 40, 40, 40, 255 };     // near-black
+    static constexpr ::Color COL_SHAPE = {30, 60, 180, 255}; // strong blue
+    static constexpr ::Color COL_SHAPE_FILL = {30, 60, 180, 50};
+    static constexpr ::Color COL_AABB = {0, 160, 0, 255};    // green
+    static constexpr ::Color COL_CONTACT = {220, 0, 0, 255}; // red
+    static constexpr ::Color COL_NORMAL = {200, 0, 0, 255};  // red (same as contact)
+    static constexpr ::Color COL_LINE = {40, 40, 40, 255};   // near-black
 
-public:
+  public:
     void DrawSphere(const Vec3F& center, float radius) override {
         DrawSphereEx(ToRL(center), radius, 12, 12, COL_SHAPE_FILL);
         DrawSphereWires(ToRL(center), radius, 12, 12, COL_SHAPE);
     }
 
     void DrawBox(const Vec3F& center, const Vec3F& half_extents, const Mat3F& rot) override {
-        Vector3 size = { half_extents.x * 2, half_extents.y * 2, half_extents.z * 2 };
+        Vector3 size = {half_extents.x * 2, half_extents.y * 2, half_extents.z * 2};
 
         rlPushMatrix();
         rlTranslatef(center.x, center.y, center.z);
         float m[16] = {
-            rot.cols[0].x, rot.cols[0].y, rot.cols[0].z, 0,
-            rot.cols[1].x, rot.cols[1].y, rot.cols[1].z, 0,
-            rot.cols[2].x, rot.cols[2].y, rot.cols[2].z, 0,
-            0, 0, 0, 1,
+            rot.cols[0].x,
+            rot.cols[0].y,
+            rot.cols[0].z,
+            0,
+            rot.cols[1].x,
+            rot.cols[1].y,
+            rot.cols[1].z,
+            0,
+            rot.cols[2].x,
+            rot.cols[2].y,
+            rot.cols[2].z,
+            0,
+            0,
+            0,
+            0,
+            1,
         };
         rlMultMatrixf(m);
-        DrawCubeV({ 0, 0, 0 }, size, COL_SHAPE_FILL);
-        DrawCubeWiresV({ 0, 0, 0 }, size, COL_SHAPE);
+        DrawCubeV({0, 0, 0}, size, COL_SHAPE_FILL);
+        DrawCubeWiresV({0, 0, 0}, size, COL_SHAPE);
         rlPopMatrix();
     }
 
@@ -48,15 +62,28 @@ public:
     void DrawAABB(const Vec3F& min, const Vec3F& max) override {
         const float r = 0.02f;
         Vector3 v[8] = {
-            {min.x, min.y, min.z}, {max.x, min.y, min.z},
-            {max.x, min.y, max.z}, {min.x, min.y, max.z},
-            {min.x, max.y, min.z}, {max.x, max.y, min.z},
-            {max.x, max.y, max.z}, {min.x, max.y, max.z},
+            {min.x, min.y, min.z},
+            {max.x, min.y, min.z},
+            {max.x, min.y, max.z},
+            {min.x, min.y, max.z},
+            {min.x, max.y, min.z},
+            {max.x, max.y, min.z},
+            {max.x, max.y, max.z},
+            {min.x, max.y, max.z},
         };
         int edges[][2] = {
-            {0,1},{1,2},{2,3},{3,0},
-            {4,5},{5,6},{6,7},{7,4},
-            {0,4},{1,5},{2,6},{3,7},
+            {0, 1},
+            {1, 2},
+            {2, 3},
+            {3, 0},
+            {4, 5},
+            {5, 6},
+            {6, 7},
+            {7, 4},
+            {0, 4},
+            {1, 5},
+            {2, 6},
+            {3, 7},
         };
         for (auto& e : edges) {
             DrawCylinderEx(v[e[0]], v[e[1]], r, r, 4, COL_AABB);
@@ -72,24 +99,25 @@ public:
     }
 
     void DrawBodyOrigin(const Vec3F& position) override {
-        static constexpr ::Color COL_ORIGIN = { 140, 40, 200, 255 }; // purple
+        static constexpr ::Color COL_ORIGIN = {140, 40, 200, 255}; // purple
         DrawSphereEx(ToRL(position), 0.12f, 6, 6, COL_ORIGIN);
     }
 
     void DrawBodyAxes(const Vec3F& position, const Mat3F& rot) override {
         Vector3 pos = ToRL(position);
-        Vector3 x = { pos.x + rot.cols[0].x, pos.y + rot.cols[0].y, pos.z + rot.cols[0].z };
-        Vector3 y = { pos.x + rot.cols[1].x, pos.y + rot.cols[1].y, pos.z + rot.cols[1].z };
-        Vector3 z = { pos.x + rot.cols[2].x, pos.y + rot.cols[2].y, pos.z + rot.cols[2].z };
-        DrawCylinderEx(pos, x, 0.03f, 0.03f, 4, {220, 40, 40, 255});   // X = red
-        DrawCylinderEx(pos, y, 0.03f, 0.03f, 4, {40, 180, 40, 255});   // Y = green
-        DrawCylinderEx(pos, z, 0.03f, 0.03f, 4, {40, 80, 220, 255});   // Z = blue
+        Vector3 x = {pos.x + rot.cols[0].x, pos.y + rot.cols[0].y, pos.z + rot.cols[0].z};
+        Vector3 y = {pos.x + rot.cols[1].x, pos.y + rot.cols[1].y, pos.z + rot.cols[1].z};
+        Vector3 z = {pos.x + rot.cols[2].x, pos.y + rot.cols[2].y, pos.z + rot.cols[2].z};
+        DrawCylinderEx(pos, x, 0.03f, 0.03f, 4, {220, 40, 40, 255}); // X = red
+        DrawCylinderEx(pos, y, 0.03f, 0.03f, 4, {40, 180, 40, 255}); // Y = green
+        DrawCylinderEx(pos, z, 0.03f, 0.03f, 4, {40, 80, 220, 255}); // Z = blue
     }
 };
 
 // ── Scenes ──────────────────────────────────────────────────────────
 
-static GekkoPhysics::Identifier BuildSceneGeneral(GekkoPhysics::World& world, std::vector<GekkoPhysics::Identifier>& out_bodies) {
+static GekkoPhysics::Identifier
+BuildSceneGeneral(GekkoPhysics::World& world, std::vector<GekkoPhysics::Identifier>& out_bodies) {
     using namespace GekkoPhysics;
     using namespace GekkoMath;
 
@@ -102,10 +130,12 @@ static GekkoPhysics::Identifier BuildSceneGeneral(GekkoPhysics::World& world, st
         b.position = pos;
         b.is_static = is_static;
         b.rotation = rot;
-        if (!is_static) b.acceleration = gravity;
+        if (!is_static)
+            b.acceleration = gravity;
         Identifier gid = world.AddShapeGroup(bid);
         ShapeGroup& sg = world.GetShapeGroup(gid);
-        sg.layer = 1; sg.mask = 0xFFFFFFFF;
+        sg.layer = 1;
+        sg.mask = 0xFFFFFFFF;
         return std::pair<Identifier, Identifier>{bid, gid};
     };
 
@@ -148,7 +178,10 @@ static GekkoPhysics::Identifier BuildSceneGeneral(GekkoPhysics::World& world, st
     {
         // Diagonal capsule
         auto [b, g] = makeBody(Vec3(Unit{0}, Unit{2}, Unit{-5}), false);
-        world.AddCapsule(g, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1} / Unit{2});
+        world.AddCapsule(g,
+                         Vec3(Unit{-1}, Unit{-1}, Unit{0}),
+                         Vec3(Unit{1}, Unit{1}, Unit{0}),
+                         Unit{1} / Unit{2});
     }
     {
         // Rotated wide box near corner
@@ -166,7 +199,9 @@ static GekkoPhysics::Identifier BuildSceneGeneral(GekkoPhysics::World& world, st
     return controlled_body;
 }
 
-static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& world, std::vector<GekkoPhysics::Identifier>& out_bodies) {
+static GekkoPhysics::Identifier
+BuildSceneCapsuleSlope(GekkoPhysics::World& world,
+                       std::vector<GekkoPhysics::Identifier>& out_bodies) {
     using namespace GekkoPhysics;
     using namespace GekkoMath;
 
@@ -180,10 +215,12 @@ static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& worl
         b.position = pos;
         b.is_static = is_static;
         b.rotation = rot;
-        if (!is_static) b.acceleration = gravity;
+        if (!is_static)
+            b.acceleration = gravity;
         Identifier gid = world.AddShapeGroup(bid);
         ShapeGroup& sg = world.GetShapeGroup(gid);
-        sg.layer = 1; sg.mask = 0xFFFFFFFF;
+        sg.layer = 1;
+        sg.mask = 0xFFFFFFFF;
         return std::pair<Identifier, Identifier>{bid, gid};
     };
 
@@ -205,7 +242,10 @@ static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& worl
     Identifier controlled_body;
     {
         auto [b, g] = makeBody(Vec3(Unit{4}, Unit{8}, Unit{0}), false);
-        world.AddCapsule(g, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1} / Unit{2});
+        world.AddCapsule(g,
+                         Vec3(Unit{0}, Unit{-1}, Unit{0}),
+                         Vec3(Unit{0}, Unit{1}, Unit{0}),
+                         Unit{1} / Unit{2});
         controlled_body = b;
     }
 
@@ -214,7 +254,7 @@ static GekkoPhysics::Identifier BuildSceneCapsuleSlope(GekkoPhysics::World& worl
 
 // ── Main ────────────────────────────────────────────────────────────
 
-static const char* scene_names[] = { "General", "Capsule on OBB Slope" };
+static const char* scene_names[] = {"General", "Capsule on OBB Slope"};
 static const int num_scenes = 2;
 
 int main() {
@@ -240,10 +280,10 @@ int main() {
     load_scene();
 
     Camera3D camera = {};
-    camera.position = { 10.0f, 8.0f, 20.0f };
-    camera.target   = { 0.0f, 1.0f, 0.0f };
-    camera.up       = { 0.0f, 1.0f, 0.0f };
-    camera.fovy     = 45.0f;
+    camera.position = {10.0f, 8.0f, 20.0f};
+    camera.target = {0.0f, 1.0f, 0.0f};
+    camera.up = {0.0f, 1.0f, 0.0f};
+    camera.fovy = 45.0f;
     camera.projection = CAMERA_PERSPECTIVE;
 
     const GekkoMath::Unit move_speed{12};
@@ -261,10 +301,14 @@ int main() {
         {
             auto& body = world.GetBody(controlled);
             GekkoMath::Unit vx{0}, vz{0};
-            if (IsKeyDown(KEY_RIGHT)) vx += move_speed;
-            if (IsKeyDown(KEY_LEFT))  vx -= move_speed;
-            if (IsKeyDown(KEY_UP))    vz -= move_speed;
-            if (IsKeyDown(KEY_DOWN))  vz += move_speed;
+            if (IsKeyDown(KEY_RIGHT))
+                vx += move_speed;
+            if (IsKeyDown(KEY_LEFT))
+                vx -= move_speed;
+            if (IsKeyDown(KEY_UP))
+                vz -= move_speed;
+            if (IsKeyDown(KEY_DOWN))
+                vz += move_speed;
             body.velocity.x = vx;
             body.velocity.z = vz;
 
@@ -286,24 +330,37 @@ int main() {
         // Pass 2: overlays (no depth testing — always on top)
         rlDrawRenderBatchActive();
         rlDisableDepthTest();
-        debug_draw.flags = GekkoPhysics::DrawFlag_Contacts | GekkoPhysics::DrawFlag_BodyOrigins | GekkoPhysics::DrawFlag_BodyAxes;
+        debug_draw.flags = GekkoPhysics::DrawFlag_Contacts | GekkoPhysics::DrawFlag_BodyOrigins |
+                           GekkoPhysics::DrawFlag_BodyAxes;
         world.DrawDebug();
         rlDrawRenderBatchActive();
         rlEnableDepthTest();
 
         EndMode3D();
 
-        DrawText(TextFormat("Scene [%d/%d]: %s  (Tab to switch)", scene_idx + 1, num_scenes, scene_names[scene_idx]), 10, 10, 20, DARKGRAY);
+        DrawText(TextFormat("Scene [%d/%d]: %s  (Tab to switch)",
+                            scene_idx + 1,
+                            num_scenes,
+                            scene_names[scene_idx]),
+                 10,
+                 10,
+                 20,
+                 DARKGRAY);
         DrawText("Arrow keys: move | Space: jump", 10, 35, 20, DARKGRAY);
         DrawText(TextFormat("Contacts: %d", (int)world.GetContacts().size()), 10, 60, 20, RED);
         {
             auto pos = world.GetBody(controlled).position.AsFloat();
-            DrawText(TextFormat("Pos: (%.2f, %.2f, %.2f)", pos.x, pos.y, pos.z), 10, 85, 20, DARKGRAY);
+            DrawText(
+                TextFormat("Pos: (%.2f, %.2f, %.2f)", pos.x, pos.y, pos.z), 10, 85, 20, DARKGRAY);
         }
         auto& contacts = world.GetContacts();
         for (int i = 0; i < (int)contacts.size(); i++) {
             auto p = contacts[i].point.AsFloat();
-            DrawText(TextFormat("  C%d: (%.2f, %.2f, %.2f)", i, p.x, p.y, p.z), 10, 110 + i * 25, 20, RED);
+            DrawText(TextFormat("  C%d: (%.2f, %.2f, %.2f)", i, p.x, p.y, p.z),
+                     10,
+                     110 + i * 25,
+                     20,
+                     RED);
         }
         DrawFPS(1500, 10);
 
