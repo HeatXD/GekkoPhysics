@@ -340,6 +340,16 @@ inline Unit sqrt(Unit num) {
     return Unit::from_raw_value(int64_t(root));
 }
 
+// Same as dividing by Unit{2}, ties away from zero, without a division.
+inline Unit Half(Unit value) {
+    const int64_t raw = value.raw_value();
+    return Unit::from_raw_value(raw / 2 + raw % 2);
+}
+
+inline Vec3 Half(const Vec3& v) {
+    return Vec3(Half(v.x), Half(v.y), Half(v.z));
+}
+
 inline Unit clamp(Unit num, Unit lo, Unit hi) {
     return (num < lo) ? lo : (num > hi ? hi : num);
 }

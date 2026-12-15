@@ -232,6 +232,17 @@ TEST_CASE("the fast sqrt matches fpm everywhere") {
     }
 }
 
+TEST_CASE("halving matches dividing by two") {
+    Rng rng{15};
+    for (int i = 0; i < CASES; ++i) {
+        const Unit value = Raw(RandomOperand(rng, 46));
+        CHECK(GekkoMath::Half(value) == value / Unit{2});
+    }
+    for (int64_t raw = -5; raw <= 5; ++raw) {
+        CHECK(GekkoMath::Half(Raw(raw)) == Raw(raw) / Unit{2});
+    }
+}
+
 TEST_CASE("fixed point products and quotients at the int64 edge stay exact") {
     Unit largest = std::numeric_limits<Unit>::max();
     Unit lowest = std::numeric_limits<Unit>::lowest();

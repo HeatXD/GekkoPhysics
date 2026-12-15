@@ -11,6 +11,7 @@ namespace GekkoPhysics {
 namespace {
 const Unit ZERO{0};
 const Unit ONE{1};
+const Unit HALF = ONE / Unit{2};
 const Unit POSITION_SLOP = Unit{1} / Unit{100};
 const Unit POSITION_CORRECTION = Unit{1} / Unit{5};
 const Unit BOUNCE_THRESHOLD{1};
@@ -326,7 +327,7 @@ void Tangents(const Vec3& normal, bool planar, Vec3& first, Vec3& second) {
         second = Vec3();
         return;
     }
-    Vec3 axis = abs(normal.x) < Unit{1} / Unit{2} ? Vec3(ONE, ZERO, ZERO) : Vec3(ZERO, ONE, ZERO);
+    Vec3 axis = abs(normal.x) < HALF ? Vec3(ONE, ZERO, ZERO) : Vec3(ZERO, ONE, ZERO);
     first = normalize(normal.Cross(axis));
     second = normal.Cross(first);
 }
@@ -971,7 +972,7 @@ World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) co
         break;
     case ShapeType::Capsule: {
         Vec3 axis = turned ? (body.rotation * shape.rotation).cols[1] : shape.rotation.cols[1];
-        Vec3 half_segment = axis * (shape.height / Unit{2} - shape.radius);
+        Vec3 half_segment = axis * (Half(shape.height) - shape.radius);
         world.center = center - half_segment;
         world.extent = center + half_segment;
         world.radius = shape.radius;
@@ -1588,7 +1589,7 @@ void World::VisitShapes(const AABB& bounds,
         Unit reach = shape.type == ShapeType::Sphere ? shape.radius
                      : shape.type == ShapeType::Box
                          ? shape.half_extents.x + shape.half_extents.y + shape.half_extents.z
-                         : shape.height / Unit{2};
+                         : Half(shape.height);
         if (!Algo::OverlapAABB(AABB{center - reach, center + reach}, bounds)) {
             continue;
         }
@@ -1707,7 +1708,7 @@ bool World::CastWorldShape(const WorldShape& query,
             return;
         }
         for (int i = 0; step > 0 && i < SWEEP_BISECTIONS; i++) {
-            Unit middle = (safe + touch) / Unit{2};
+            Unit middle = Half(safe + touch);
             CollisionResult result = Collide(Translate(query, delta * middle), target, planar);
             if (result.hit) {
                 touch = middle;
