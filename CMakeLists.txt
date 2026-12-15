@@ -20,10 +20,10 @@ target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
     add_executable(GekkoPhysicsTests
+        tests/main.cpp
         tests/gekko_algo_tests.cpp
         tests/gekko_determinism_tests.cpp
         tests/gekko_fixed_point_tests.cpp
-        tests/gekko_physics_tests.cpp
     )
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)

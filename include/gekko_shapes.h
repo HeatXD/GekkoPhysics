@@ -13,12 +13,12 @@ struct OBB {
 
 struct Sphere {
     Vec3 center;
-    Unit radius;
+    Unit radius{0};
 };
 
 struct Capsule {
     Vec3 start, end;
-    Unit radius;
+    Unit radius{0};
 };
 
 struct AABB {
@@ -30,6 +30,6 @@ struct CollisionResult {
     bool hit = false;
     Vec3 normal;
     Vec3 point;
-    Unit depth;
+    Unit depth{0};
 };
 } // namespace GekkoPhysics

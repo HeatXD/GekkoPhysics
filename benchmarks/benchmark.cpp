@@ -31,7 +31,7 @@ void Run(SceneKind kind, int count, int ticks) {
         Clock::time_point before_load = Clock::now();
         Load(scene.world, state);
         Clock::time_point before_tick = Clock::now();
-        scene.world.Update();
+        scene.world.Step();
         Clock::time_point after_tick = Clock::now();
 
         save_total += Microseconds(before_load - before_save);

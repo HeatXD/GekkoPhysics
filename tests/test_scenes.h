@@ -30,17 +30,14 @@ inline Unit Fraction(int numerator, int denominator) {
 
 struct Scene {
     World world;
-    std::vector<Identifier> bodies;
+    std::vector<BodyId> bodies;
 };
 
 inline void AddWall(Scene& scene, Vec3 center, Vec3 half_extents) {
-    Identifier body = scene.world.CreateBody();
-    scene.world.GetBody(body).is_static = true;
-    scene.world.GetBody(body).position = center;
-    Identifier group = scene.world.AddShapeGroup(body);
-    scene.world.GetShapeGroup(group).layer = 1;
-    scene.world.GetShapeGroup(group).mask = 1;
-    scene.world.AddOBB(group, Vec3(), half_extents);
+    BodyDef def;
+    def.type = BodyType::Static;
+    def.position = center;
+    scene.world.AddShape(scene.world.CreateBody(def), ShapeDef::Box(half_extents));
 }
 
 inline int CeilRoot(int count, int power) {
@@ -53,7 +50,9 @@ inline int CeilRoot(int count, int power) {
 
 inline void Build(Scene& scene, SceneKind kind, int count) {
     bool flat = kind != SceneKind::Mixed3D;
-    scene.world.SetDimensions(flat ? Dimensions::Two : Dimensions::Three);
+    WorldDef world_def;
+    world_def.dimensions = flat ? Dimensions::Two : Dimensions::Three;
+    scene.world = World(world_def);
     int per_row = CeilRoot(count, flat ? 2 : 3);
     int spacing = 2;
     Unit half_width{per_row * spacing / 2 + 4};
@@ -88,8 +87,7 @@ inline void Build(Scene& scene, SceneKind kind, int count) {
         int y = flat ? i / per_row : (i / per_row) % per_row;
         int z = flat ? 0 : i / (per_row * per_row);
 
-        Identifier body_id = scene.world.CreateBody();
-        Body& body = scene.world.GetBody(body_id);
+        BodyDef body;
         body.position = Vec3(start + Unit{x * spacing},
                              Unit{2 + y * spacing},
                              flat ? Unit{0} : start + Unit{z * spacing});
@@ -97,23 +95,18 @@ inline void Build(Scene& scene, SceneKind kind, int count) {
         Unit velocity_y = Fraction(rng.Range(-50, 50), 10);
         Unit velocity_z = flat ? Unit{0} : Fraction(rng.Range(-50, 50), 10);
         body.velocity = Vec3(velocity_x, velocity_y, velocity_z);
-        body.acceleration = Vec3(Unit{0}, Unit{-10}, Unit{0});
+        BodyId body_id = scene.world.CreateBody(body);
 
-        Identifier group = scene.world.AddShapeGroup(body_id);
-        scene.world.GetShapeGroup(group).layer = 1;
-        scene.world.GetShapeGroup(group).mask = 1;
         if (kind == SceneKind::Spheres2D || (kind == SceneKind::Mixed3D && i % 3 == 0)) {
-            scene.world.AddSphere(group, Vec3(), half);
+            scene.world.AddShape(body_id, ShapeDef::Sphere(half));
         } else if (kind == SceneKind::Boxes2D) {
-            scene.world.AddOBB(group, Vec3(), Vec3(half, half, half));
+            scene.world.AddShape(body_id, ShapeDef::Box(Vec3(half, half, half)));
         } else if (i % 3 == 1) {
-            scene.world.AddOBB(
-                group, Vec3(), Vec3(half, half, half), Mat3::RotateY(rng.Range(0, 89)));
+            scene.world.AddShape(
+                body_id,
+                ShapeDef::Box(Vec3(half, half, half), Vec3(), Mat3::RotateY(rng.Range(0, 89))));
         } else {
-            scene.world.AddCapsule(group,
-                                   Vec3(Unit{0}, Fraction(-1, 2), Unit{0}),
-                                   Vec3(Unit{0}, half, Unit{0}),
-                                   Fraction(2, 5));
+            scene.world.AddShape(body_id, ShapeDef::Capsule(Fraction(2, 5), Fraction(9, 5)));
         }
         scene.bodies.push_back(body_id);
     }
@@ -150,7 +143,7 @@ inline uint64_t HashState(World& world) {
 
 inline uint64_t HashBodies(Scene& scene) {
     uint64_t hash = 1469598103934665603ull;
-    for (Identifier id : scene.bodies) {
+    for (BodyId id : scene.bodies) {
         const Body& body = scene.world.GetBody(id);
         int64_t values[6] = {body.position.x.raw_value(),
                              body.position.y.raw_value(),
