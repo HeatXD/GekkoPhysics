@@ -25,7 +25,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     A[Integrate velocities<br/>gravity and damping] --> B[Build proxies<br/>one box per enabled group]
-    B --> C[Sort and sweep<br/>overlapping group pairs]
+    B --> C[Uniform grid<br/>overlapping group pairs; groups spanning many cells swept on x]
     C --> D[Shape pairs<br/>shape box against the other group's box]
     D --> E[Narrowphase<br/>pairs in key order, warm started from last tick]
     E --> F[Events<br/>begins and ends from sorted contacts]
@@ -35,7 +35,9 @@ flowchart TD
     I --> J[Sleep<br/>islands of touching bodies]
 ```
 
-Every list the step builds is sorted by id or pair key before it is used, so the same world always takes the same path. Values are clamped to the limits on creation, every step and every load.
+Every list the step builds is sorted by id or pair key before it is used, so the same world always takes the same path.
+
+With `WorldDef::thread_count` above one and at least 1000 shapes, proxies, grid pairs, narrowphase, the solver and `Save` split their work over a worker pool. Pairs found in parallel are merged by key, contacts are built in key order on the calling thread, and the solver runs separate islands of touching bodies in parallel while each island keeps its contact order. Any thread count gives the same bytes. Values are clamped to the limits on creation, every step and every load.
 
 ## Around the step
 
