@@ -203,10 +203,46 @@ TEST_SUITE("Character movement") {
         CHECK_FALSE(world.GetBody(box).IsSleeping());
     }
 
+    TEST_CASE("every hit of a move is reported in order") {
+        World world = MakeWorld();
+        BodyId floor = AddFloor(world);
+        BodyDef box_def;
+        box_def.position = V(Unit{3}, HALF);
+        BodyId box = world.CreateBody(box_def);
+        ShapeId box_shape = world.AddShape(box, ShapeDef::Box(V(HALF, HALF, HALF)));
+        Walker walker{world, AddCharacter(world, V(Unit{0}, Unit{1}))};
+
+        bool found = false;
+        MoveHit pushed;
+        for (int tick = 0; tick < 60 && !found; tick++) {
+            walker.Walk(V(Unit{4}, Unit{0}), 1);
+            CHECK(world.GetMoveHits().size() == walker.last.collisions);
+            for (const MoveHit& hit : world.GetMoveHits()) {
+                if (hit.body == box) {
+                    pushed = hit;
+                    found = true;
+                }
+            }
+        }
+        REQUIRE(found);
+        CHECK(pushed.shape == box_shape);
+        CHECK(pushed.normal.x < Fraction(-99, 100));
+        CHECK(pushed.point.x > Unit{2});
+        CHECK(pushed.remainder.x > Unit{0});
+        CHECK(walker.last.on_wall);
+        CHECK(walker.last.wall_normal == pushed.normal);
+
+        world.MoveAndSlide(walker.body, V(Unit{-4}, Unit{0}));
+        REQUIRE(world.GetMoveHits().size() == 1);
+        CHECK(world.GetMoveHits()[0].body == floor);
+        CHECK(world.GetMoveHits()[0].normal.y > Fraction(99, 100));
+    }
+
     TEST_CASE("an unknown body moves nothing") {
         World world = MakeWorld();
         MoveResult result = world.MoveAndSlide(42, V(Unit{1}, Unit{0}));
         CHECK(result.collisions == 0);
+        CHECK(world.GetMoveHits().size() == 0);
         CHECK(result.velocity == V(Unit{1}, Unit{0}));
     }
 }

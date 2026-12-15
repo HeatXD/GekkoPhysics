@@ -1296,6 +1296,7 @@ Vec3 World::Depenetrate(BodyId id, Vec3 position, Unit margin, const QueryFilter
 MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def) {
     MoveResult result;
     result.velocity = ClampVec(velocity, MAX_SPEED);
+    _move_hits.clear();
     if (!_bodies.contains(id)) {
         return result;
     }
@@ -1308,7 +1309,7 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
     }
 
     const Unit floor_cos = cosdeg(def.floor_max_angle);
-    auto touch = [&](const RayHit& hit) {
+    auto touch = [&](const RayHit& hit, const Vec3& travel, const Vec3& remainder) {
         Unit facing = hit.normal.Dot(def.up);
         if (facing >= floor_cos) {
             result.on_floor = true;
@@ -1317,8 +1318,11 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
             result.on_ceiling = true;
         } else {
             result.on_wall = true;
+            result.wall_normal = hit.normal;
         }
         result.collisions++;
+        _move_hits.push_back(
+            MoveHit{hit.body, hit.shape, hit.point, hit.normal, travel, remainder});
         WakeBody(hit.body);
     };
     auto slide = [&](Vec3& v, const Vec3& normal) {
@@ -1351,9 +1355,10 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
             position += motion;
             break;
         }
-        position += motion * hit.fraction + hit.normal * def.margin;
-        touch(hit);
+        Vec3 travel = motion * hit.fraction + hit.normal * def.margin;
+        position += travel;
         motion = motion * (ONE - hit.fraction);
+        touch(hit, travel, motion);
         slide(motion, hit.normal);
         slide_velocity(hit.normal);
     }
@@ -1362,8 +1367,9 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
         RayHit hit;
         Vec3 down = def.up * (ZERO - def.snap_length);
         if (CastBody(id, position, down, hit, filter) && hit.normal.Dot(def.up) >= floor_cos) {
-            position += down * hit.fraction + hit.normal * def.margin;
-            touch(hit);
+            Vec3 travel = down * hit.fraction + hit.normal * def.margin;
+            position += travel;
+            touch(hit, travel, down * (ONE - hit.fraction));
             slide_velocity(hit.normal);
         }
     }
@@ -1373,6 +1379,10 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
     }
     _bodies.get(id).position = ClampVec(position, MAX_COORDINATE);
     return result;
+}
+
+const Vec<MoveHit>& World::GetMoveHits() const {
+    return _move_hits;
 }
 
 void World::SetDebugDraw(DebugDraw* debug_draw) {
