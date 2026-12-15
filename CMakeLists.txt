@@ -19,6 +19,7 @@ add_library(GekkoPhysics STATIC
     src/gekko_contacts.cpp
     src/gekko_physics.cpp
     src/gekko_save.cpp
+    src/gekko_solver.cpp
     src/gekko_step.cpp
     src/gekko_workers.cpp
 )
