@@ -63,6 +63,9 @@ struct BodyDef {
     Unit linear_damping{0};
     uint64_t user_data = 0;
     bool can_sleep = true;
+    // Kinematic only: the step never moves the body, but its velocity still pushes and carries
+    // what it touches.
+    bool manual = false;
 };
 
 struct ShapeDef {
@@ -95,6 +98,7 @@ struct Body {
     ShapeId first_shape = INVALID_ID;
     BodyType type = BodyType::Dynamic;
     bool can_sleep = true;
+    bool manual = false;
     bool is_sleeping = false;
     uint8_t still_ticks = 0;
 

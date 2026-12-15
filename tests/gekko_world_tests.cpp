@@ -376,6 +376,45 @@ TEST_SUITE("World body types") {
         CHECK(world.GetBody(rider).position != world.GetBody(mover).position);
     }
 
+    TEST_CASE("a manual kinematic body keeps still but carries what rides it") {
+        for (bool manual : {false, true}) {
+            World world = MakeWorld();
+            BodyDef platform_def;
+            platform_def.type = BodyType::Kinematic;
+            platform_def.velocity = V(Unit{2}, Unit{0});
+            platform_def.manual = manual;
+            BodyId platform = world.CreateBody(platform_def);
+            world.AddShape(platform, ShapeDef::Box(V(Unit{5}, HALF, Unit{5})));
+            BodyId crate = AddBody(world, BodyType::Dynamic, V(Unit{0}, Unit{1}), Cube());
+            Run(world, 30);
+
+            Vec<uint8_t> saved;
+            world.Save(saved);
+            World copy = MakeWorld();
+            REQUIRE(copy.Load(saved.data(), saved.size()));
+            CHECK(copy.GetBody(platform).manual == manual);
+            for (int tick = 0; tick < 30; tick++) {
+                world.Step();
+                copy.Step();
+                REQUIRE(world.Checksum() == copy.Checksum());
+            }
+            CHECK(copy.GetBody(platform).velocity.x == Unit{2});
+            CHECK(copy.GetBody(crate).position.x > Unit{1});
+            if (manual) {
+                CHECK(copy.GetBody(platform).position.x == Unit{0});
+            } else {
+                CHECK(copy.GetBody(platform).position.x > Unit{1});
+            }
+        }
+    }
+
+    TEST_CASE("only kinematic bodies can be manual") {
+        World world = MakeWorld();
+        BodyDef def;
+        def.manual = true;
+        CHECK_FALSE(world.GetBody(world.CreateBody(def)).manual);
+    }
+
     TEST_CASE("a kinematic body passes through static bodies without contacts") {
         World world = MakeWorld();
         AddFloor(world);

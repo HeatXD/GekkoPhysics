@@ -41,7 +41,7 @@ uint64_t PairKey(ShapeId a, ShapeId b) {
     return (low << 32) | high;
 }
 
-const uint64_t SAVE_VERSION = 1;
+const uint64_t SAVE_VERSION = 2;
 const uint32_t MAX_SAVED_CONTACTS = 1u << 24;
 
 void WriteUnit(StateWriter& writer, Unit value) {
@@ -108,6 +108,7 @@ void WriteBody(StateWriter& writer, const Body& body) {
     WriteId(writer, body.first_shape);
     writer.Write(uint64_t(body.type));
     writer.Write(body.can_sleep ? 1 : 0);
+    writer.Write(body.manual ? 1 : 0);
     writer.Write(body.is_sleeping ? 1 : 0);
     writer.Write(body.still_ticks);
 }
@@ -123,6 +124,7 @@ void ReadBody(StateReader& reader, Body& body) {
     body.first_shape = ReadId(reader);
     body.type = ReadEnum(reader, BodyType::Dynamic);
     body.can_sleep = reader.ReadCount(1) != 0;
+    body.manual = reader.ReadCount(1) != 0 && body.type == BodyType::Kinematic;
     body.is_sleeping = reader.ReadCount(1) != 0;
     body.still_ticks = uint8_t(reader.ReadCount(SLEEP_TICKS));
 }
@@ -325,6 +327,7 @@ BodyId World::CreateBody(const BodyDef& def) {
     body.linear_damping = def.linear_damping < ZERO ? ZERO : def.linear_damping;
     body.user_data = def.user_data;
     body.can_sleep = def.can_sleep;
+    body.manual = def.manual && def.type == BodyType::Kinematic;
     if (IsPlanar()) {
         body.position.z = ZERO;
         body.velocity.z = ZERO;
@@ -702,6 +705,9 @@ void World::IntegratePositions(Unit dt) {
             continue;
         }
         body.velocity = ClampVec(body.velocity, MAX_SPEED);
+        if (body.manual) {
+            continue;
+        }
         body.position = ClampVec(body.position + body.velocity * dt, MAX_COORDINATE);
         if (IsPlanar()) {
             body.position.z = ZERO;
