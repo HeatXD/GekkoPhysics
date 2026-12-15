@@ -9,8 +9,9 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
-const char* SCENE_NAMES[] = {"2d spheres", "2d boxes", "3d mixed"};
-const int COUNTS[] = {100, 250, 500, 1000, 2000, 4000};
+const char* SCENE_NAMES[] = {"2d spheres", "2d boxes", "3d mixed", "3d compound"};
+const int SCENE_COUNT = 4;
+const int COUNTS[] = {100, 250, 500, 1000, 2000, 4000, 10000};
 const double FRAME_USEC = 1000000.0 / 60.0;
 
 double Microseconds(Clock::duration duration) {
@@ -44,7 +45,7 @@ void Run(SceneKind kind, int count, int ticks) {
     double save = save_total / ticks;
     double load = load_total / ticks;
     int budget = int((FRAME_USEC - load) / (tick + save));
-    std::printf("%-10s %6d %10.1f %9.1f %9.1f %10zu %8d %016llx\n",
+    std::printf("%-11s %6d %10.1f %9.1f %9.1f %10zu %8d %016llx\n",
                 SCENE_NAMES[int(kind)],
                 count,
                 tick,
@@ -58,7 +59,7 @@ void Run(SceneKind kind, int count, int ticks) {
 void RunQueries(SceneKind kind, int count, int ticks, int queries) {
     Scene scene;
     Build(scene, kind, count);
-    bool flat = kind != SceneKind::Mixed3D;
+    bool flat = kind == SceneKind::Spheres2D || kind == SceneKind::Boxes2D;
     int reach = CeilRoot(count, flat ? 2 : 3) + 4;
     int top = reach * 2 + 4;
     Rng rng{99u + uint32_t(kind)};
@@ -101,7 +102,7 @@ void RunQueries(SceneKind kind, int count, int ticks, int queries) {
     }
 
     double total = double(ticks) * queries;
-    std::printf("%-10s %6d %10.2f %10.2f %10.2f %8.3f %8.3f %8.3f\n",
+    std::printf("%-11s %6d %10.2f %10.2f %10.2f %8.3f %8.3f %8.3f\n",
                 SCENE_NAMES[int(kind)],
                 count,
                 ray_total / total,
@@ -116,7 +117,7 @@ void RunQueries(SceneKind kind, int count, int ticks, int queries) {
 
 int main(int argc, char** argv) {
     int ticks = 600;
-    int max_count = 4000;
+    int max_count = 10000;
     int query_ticks = 60;
     int queries = 1000;
     for (int i = 1; i < argc; i++) {
@@ -129,7 +130,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::printf("%-10s %6s %10s %9s %9s %10s %8s %s\n",
+    std::printf("%-11s %6s %10s %9s %9s %10s %8s %s\n",
                 "scene",
                 "bodies",
                 "tick us",
@@ -138,7 +139,7 @@ int main(int argc, char** argv) {
                 "bytes",
                 "budget",
                 "bodies hash");
-    for (int kind = 0; kind < 3; kind++) {
+    for (int kind = 0; kind < SCENE_COUNT; kind++) {
         for (int count : COUNTS) {
             if (count <= max_count) {
                 Run(SceneKind(kind), count, ticks);
@@ -146,7 +147,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::printf("\n%-10s %6s %10s %10s %10s %8s %8s %8s\n",
+    std::printf("\n%-11s %6s %10s %10s %10s %8s %8s %8s\n",
                 "scene",
                 "bodies",
                 "ray us",
@@ -155,7 +156,7 @@ int main(int argc, char** argv) {
                 "ray hit",
                 "overlaps",
                 "cast hit");
-    for (int kind = 0; kind < 3; kind++) {
+    for (int kind = 0; kind < SCENE_COUNT; kind++) {
         RunQueries(SceneKind(kind), 1000, query_ticks, queries);
     }
     return 0;
