@@ -41,13 +41,14 @@ bool App::Running() const {
     return !WindowShouldClose() && (_screenshot.empty() || _frame < _frames);
 }
 
-void App::Step(GekkoPhysics::World& world) {
+GekkoWorldEvent** App::Step(GekkoWorld* world, int* count) {
     auto start = std::chrono::steady_clock::now();
-    world.Step();
+    GekkoWorldEvent** events = gekko_world_step(world, count);
     auto end = std::chrono::steady_clock::now();
     double microseconds = std::chrono::duration<double, std::micro>(end - start).count();
     _step_microseconds =
         _step_microseconds == 0 ? microseconds : _step_microseconds * 0.95 + microseconds * 0.05;
+    return events;
 }
 
 double App::StepMicroseconds() const {
@@ -62,19 +63,18 @@ void App::BeginFrame() {
     ClearBackground(RAYWHITE);
 }
 
-void App::DrawWorld(GekkoPhysics::World& world) {
-    world.SetDebugDraw(&debug_draw);
+void App::DrawWorld(GekkoWorld* world) {
+    GekkoDebugDraw shapes = debug_draw.Shapes();
     rlDrawRenderBatchActive();
     rlDisableDepthMask();
-    debug_draw.flags = GekkoPhysics::DrawFlag_Shapes;
-    world.DrawDebug();
+    gekko_world_debug_draw(world, &shapes, false);
     rlDrawRenderBatchActive();
     rlEnableDepthMask();
     if (draw_contacts) {
+        GekkoDebugDraw contacts = debug_draw.Contacts();
         rlDrawRenderBatchActive();
         rlDisableDepthTest();
-        debug_draw.flags = GekkoPhysics::DrawFlag_Contacts;
-        world.DrawDebug();
+        gekko_world_debug_draw(world, &contacts, true);
         rlDrawRenderBatchActive();
         rlEnableDepthTest();
     }
@@ -107,6 +107,18 @@ void App::EndFrame() {
         UnloadImage(image);
     }
     EndDrawing();
+}
+
+int AddBody(GekkoWorld* world, const GekkoBodyConfig& body, const GekkoShapeConfig& shape) {
+    int id = gekko_body_create(world, &body);
+    gekko_shape_add(world, id, &shape);
+    return id;
+}
+
+int ContactCount(GekkoWorld* world) {
+    int count = 0;
+    gekko_world_contacts(world, &count);
+    return count;
 }
 
 Camera3D OrbitCamera::Update() {

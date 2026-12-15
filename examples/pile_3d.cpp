@@ -2,47 +2,55 @@
 
 #include <random>
 
-using namespace GekkoPhysics;
-
 namespace {
 
 const int MAX_BODIES = 300;
 const int SPAWN_INTERVAL = 3;
-const Unit HALF = Unit{1} / Unit{2};
+const GekkoFixed HALF = gekko_fixed_ratio(1, 2);
 
-void AddWall(World& world, Vec3 position, Vec3 half_extents) {
-    BodyDef wall;
-    wall.type = BodyType::Static;
-    wall.position = position;
-    world.AddShape(world.CreateBody(wall), ShapeDef::Box(half_extents));
+void AddWall(GekkoWorld* world, GekkoVec3 position, GekkoVec3 half_extents) {
+    Examples::AddBody(world, gekko_body_config(GekkoStaticBody, position), gekko_box(half_extents));
 }
 
-void BuildContainer(World& world) {
-    world = World();
-    AddWall(world, Vec3(Unit{0}, Unit{0} - HALF, Unit{0}), Vec3(Unit{7}, HALF, Unit{7}));
-    AddWall(world, Vec3(Unit{-7}, Unit{1}, Unit{0}), Vec3(HALF, Unit{2}, Unit{7}));
-    AddWall(world, Vec3(Unit{7}, Unit{1}, Unit{0}), Vec3(HALF, Unit{2}, Unit{7}));
-    AddWall(world, Vec3(Unit{0}, Unit{1}, Unit{-7}), Vec3(Unit{7}, Unit{2}, HALF));
-    AddWall(world, Vec3(Unit{0}, Unit{1}, Unit{7}), Vec3(Unit{7}, Unit{2}, HALF));
+GekkoWorld* BuildContainer() {
+    GekkoWorld* world = nullptr;
+    GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+    gekko_world_create(&world, &config);
+    AddWall(world, gekko_vec3(0, -HALF, 0), gekko_vec3(GEKKO_FIXED(7), HALF, GEKKO_FIXED(7)));
+    AddWall(world,
+            gekko_vec3(GEKKO_FIXED(-7), GEKKO_FIXED(1), 0),
+            gekko_vec3(HALF, GEKKO_FIXED(2), GEKKO_FIXED(7)));
+    AddWall(world,
+            gekko_vec3(GEKKO_FIXED(7), GEKKO_FIXED(1), 0),
+            gekko_vec3(HALF, GEKKO_FIXED(2), GEKKO_FIXED(7)));
+    AddWall(world,
+            gekko_vec3(0, GEKKO_FIXED(1), GEKKO_FIXED(-7)),
+            gekko_vec3(GEKKO_FIXED(7), GEKKO_FIXED(2), HALF));
+    AddWall(world,
+            gekko_vec3(0, GEKKO_FIXED(1), GEKKO_FIXED(7)),
+            gekko_vec3(GEKKO_FIXED(7), GEKKO_FIXED(2), HALF));
+    return world;
 }
 
-void Spawn(World& world, std::minstd_rand& random, int index) {
-    BodyDef body;
-    body.position = Vec3(Unit{int(random() % 9) - 4}, Unit{14}, Unit{int(random() % 9) - 4});
-    BodyId id = world.CreateBody(body);
+void Spawn(GekkoWorld* world, std::minstd_rand& random, int index) {
+    int x = int(random() % 9) - 4;
+    int z = int(random() % 9) - 4;
+    GekkoShapeConfig shape;
     switch (index % 3) {
     case 0:
-        world.AddShape(id, ShapeDef::Sphere(HALF));
+        shape = gekko_sphere(HALF);
         break;
     case 1:
-        world.AddShape(
-            id, ShapeDef::Box(Vec3(HALF, HALF, HALF), Vec3(), Mat3::RotateY(int(random() % 90))));
+        shape = gekko_box(gekko_vec3(HALF, HALF, HALF));
+        shape.basis = gekko_basis_euler(gekko_vec3(0, GEKKO_FIXED(random() % 90), 0));
         break;
     default:
-        world.AddShape(id,
-                       ShapeDef::Capsule(Unit{2} / Unit{5}, Unit{2}, Vec3(), Mat3::RotateZ(90)));
+        shape = gekko_capsule(gekko_fixed_ratio(2, 5), GEKKO_FIXED(2));
+        shape.basis = gekko_basis_euler(gekko_vec3(0, 0, GEKKO_FIXED(90)));
         break;
     }
+    GekkoVec3 position = gekko_vec3(GEKKO_FIXED(x), GEKKO_FIXED(14), GEKKO_FIXED(z));
+    Examples::AddBody(world, gekko_body_config(GekkoDynamicBody, position), shape);
 }
 
 } // namespace
@@ -53,8 +61,7 @@ int main(int argc, char** argv) {
     orbit.target = {0, 2, 0};
     orbit.distance = 26;
 
-    World world;
-    BuildContainer(world);
+    GekkoWorld* world = BuildContainer();
     std::minstd_rand random;
     int spawned = 0;
     int tick = 0;
@@ -62,25 +69,29 @@ int main(int argc, char** argv) {
     while (app.Running()) {
         Camera3D camera = orbit.Update();
         if (IsKeyPressed(KEY_SPACE)) {
-            BuildContainer(world);
+            gekko_world_destroy(&world);
+            world = BuildContainer();
             random.seed();
             spawned = 0;
         }
         if (spawned < MAX_BODIES && tick % SPAWN_INTERVAL == 0) {
             Spawn(world, random, spawned++);
         }
-        app.Step(world);
+        int events = 0;
+        app.Step(world, &events);
         tick++;
 
         app.BeginFrame();
         BeginMode3D(camera);
         app.DrawWorld(world);
         EndMode3D();
-        app.DrawHud(
-            {TextFormat("bodies %u  contacts %u", world.BodyCount(), world.GetContacts().size()),
-             "right drag: orbit, wheel: zoom",
-             "space: restart"});
+        app.DrawHud({TextFormat("bodies %d  contacts %d",
+                                gekko_world_body_count(world),
+                                Examples::ContactCount(world)),
+                     "right drag: orbit, wheel: zoom",
+                     "space: restart"});
         app.EndFrame();
     }
+    gekko_world_destroy(&world);
     return 0;
 }
