@@ -9,7 +9,8 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
-const char* SCENE_NAMES[] = {"spheres2d", "boxes2d", "mixed3d"};
+const char* SCENE_NAMES[] = {"spheres2d", "boxes2d", "mixed3d", "compound3d"};
+const int SCENE_COUNT = 4;
 const int COUNTS[] = {100, 250, 500, 1000, 2000, 4000};
 const int COUNT_OPTIONS = 6;
 
@@ -25,7 +26,7 @@ void Smooth(double& average, Clock::duration duration) {
 }
 
 TestScenes::SceneKind ParseKind(const std::string& name) {
-    for (int kind = 0; kind < 3; kind++) {
+    for (int kind = 0; kind < SCENE_COUNT; kind++) {
         if (name == SCENE_NAMES[kind]) {
             return TestScenes::SceneKind(kind);
         }
@@ -42,8 +43,9 @@ int ClosestCount(int count) {
 }
 
 void FitCamera(Examples::OrbitCamera& orbit, TestScenes::SceneKind kind, int count) {
-    bool flat = kind != TestScenes::SceneKind::Mixed3D;
-    float width = float(TestScenes::CeilRoot(count, flat ? 2 : 3) * 2 + 10);
+    bool flat = kind == TestScenes::SceneKind::Spheres2D || kind == TestScenes::SceneKind::Boxes2D;
+    int spacing = kind == TestScenes::SceneKind::Compound3D ? 3 : 2;
+    float width = float(TestScenes::CeilRoot(count, flat ? 2 : 3) * spacing + 10);
     orbit.planar = flat;
     orbit.distance = flat ? width * 0.65f : width * 1.6f;
     orbit.target = {0, flat ? orbit.distance / 2 - 2 : 2, 0};
@@ -69,7 +71,7 @@ int main(int argc, char** argv) {
 
     while (app.Running()) {
         Camera3D camera = orbit.Update();
-        for (int key = KEY_ONE; key <= KEY_THREE; key++) {
+        for (int key = KEY_ONE; key <= KEY_FOUR; key++) {
             if (IsKeyPressed(key)) {
                 kind = TestScenes::SceneKind(key - KEY_ONE);
                 rebuild();

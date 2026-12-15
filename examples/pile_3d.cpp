@@ -30,7 +30,7 @@ void Spawn(World& world, std::minstd_rand& random, int index) {
     BodyDef body;
     body.position = Vec3(Unit{int(random() % 9) - 4}, Unit{14}, Unit{int(random() % 9) - 4});
     BodyId id = world.CreateBody(body);
-    switch (index % 3) {
+    switch (index % 4) {
     case 0:
         world.AddShape(id, ShapeDef::Sphere(HALF));
         break;
@@ -38,9 +38,15 @@ void Spawn(World& world, std::minstd_rand& random, int index) {
         world.AddShape(
             id, ShapeDef::Box(Vec3(HALF, HALF, HALF), Vec3(), Mat3::RotateY(int(random() % 90))));
         break;
-    default:
+    case 2:
         world.AddShape(id,
                        ShapeDef::Capsule(Unit{2} / Unit{5}, Unit{2}, Vec3(), Mat3::RotateZ(90)));
+        break;
+    default:
+        world.AddShape(id,
+                       ShapeDef::Capsule(Unit{1} / Unit{5}, Unit{2}, Vec3(), Mat3::RotateZ(90)));
+        world.AddShape(id, ShapeDef::Sphere(Unit{9} / Unit{20}, Vec3(Unit{-1}, Unit{0}, Unit{0})));
+        world.AddShape(id, ShapeDef::Sphere(Unit{9} / Unit{20}, Vec3(Unit{1}, Unit{0}, Unit{0})));
         break;
     }
 }
