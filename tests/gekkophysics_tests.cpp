@@ -72,6 +72,14 @@ TEST_SUITE("C API") {
         CHECK_FALSE(gekko_world_destroy(&world));
     }
 
+    TEST_CASE("Bodies are counted") {
+        GekkoWorld* world = MakeScene();
+        CHECK(gekko_world_body_count(world) == 21);
+        gekko_body_destroy(world, 0);
+        CHECK(gekko_world_body_count(world) == 20);
+        gekko_world_destroy(&world);
+    }
+
     TEST_CASE("Two worlds built the same stay the same") {
         GekkoWorld* a = MakeScene();
         GekkoWorld* b = MakeScene();

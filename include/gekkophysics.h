@@ -225,6 +225,8 @@ GEKKOPHYSICS_API GekkoWorldEvent** gekko_world_step(GekkoWorld* world, int* coun
 // every touching pair after the last step, sorted by shape.
 GEKKOPHYSICS_API GekkoContact** gekko_world_contacts(GekkoWorld* world, int* count);
 
+GEKKOPHYSICS_API int gekko_world_body_count(GekkoWorld* world);
+
 GEKKOPHYSICS_API void gekko_world_set_gravity(GekkoWorld* world, GekkoVec3 gravity);
 
 // writes the whole state. identical worlds give identical bytes.
