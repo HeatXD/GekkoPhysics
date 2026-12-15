@@ -2,6 +2,7 @@
 #include "test_scenes.h"
 
 #include <cstring>
+#include <ranges>
 #include <stdexcept>
 #include <vector>
 
@@ -45,6 +46,24 @@ BodyId AddBody(World& world,
     return id;
 }
 
+BodyId AddFilteredBody(
+    World& world, BodyType type, Vec3 position, const ShapeDef& shape, const ShapeGroupDef& group) {
+    BodyDef def;
+    def.type = type;
+    def.position = position;
+    BodyId id = world.CreateBody(def);
+    world.AddGroupShape(world.AddShapeGroup(id, group), shape);
+    return id;
+}
+
+ShapeGroupId FirstGroup(const World& world, BodyId body) {
+    return *world.BodyGroups(body).begin();
+}
+
+ShapeId FirstShape(const World& world, BodyId body) {
+    return *world.BodyShapes(body).begin();
+}
+
 BodyId AddFloor(World& world) {
     return AddBody(world,
                    BodyType::Static,
@@ -68,20 +87,20 @@ void Run(World& world, int ticks) {
 
 struct RestingCrate {
     World world = MakeWorld();
-    ShapeId floor_shape = INVALID_ID;
+    ShapeGroupId floor_group = INVALID_ID;
     BodyId crate = INVALID_ID;
-    ShapeId crate_shape = INVALID_ID;
+    ShapeGroupId crate_group = INVALID_ID;
 
     RestingCrate() {
-        floor_shape = world.GetBody(AddFloor(world)).first_shape;
+        floor_group = FirstGroup(world, AddFloor(world));
         crate = AddBody(world, BodyType::Dynamic, V(Unit{0}, HALF), Cube());
-        crate_shape = world.GetBody(crate).first_shape;
+        crate_group = FirstGroup(world, crate);
         Run(world, 120);
     }
 
-    void SetMask(ShapeId id, uint32_t mask) {
-        const Shape& shape = world.GetShape(id);
-        world.SetShapeFilter(id, shape.layer, mask, shape.is_trigger);
+    void SetMask(ShapeGroupId id, uint32_t mask) {
+        const ShapeGroup& group = world.GetShapeGroup(id);
+        world.SetGroupFilter(id, group.layer, mask, group.is_trigger);
     }
 };
 
@@ -195,23 +214,18 @@ TEST_SUITE("World bodies and shapes") {
         World world;
         BodyId body = world.CreateBody(BodyDef());
         ShapeDef def = ShapeDef::Capsule(Fraction(1, 4), Unit{3}, V(Unit{1}, Unit{2}, Unit{3}));
-        def.layer = 4;
-        def.mask = 6;
         def.friction = Fraction(1, 5);
         def.restitution = Fraction(3, 10);
-        def.is_trigger = true;
         ShapeId id = world.AddShape(body, def);
         const Shape& shape = world.GetShape(id);
         CHECK(shape.type == ShapeType::Capsule);
         CHECK(shape.radius == Fraction(1, 4));
         CHECK(shape.height == Unit{3});
         CHECK(shape.center == V(Unit{1}, Unit{2}, Unit{3}));
-        CHECK(shape.layer == 4);
-        CHECK(shape.mask == 6);
         CHECK(shape.friction == Fraction(1, 5));
         CHECK(shape.restitution == Fraction(3, 10));
-        CHECK(shape.is_trigger);
         CHECK(shape.body == body);
+        CHECK(shape.group == FirstGroup(world, body));
     }
 
     TEST_CASE("destroying a body removes its shapes") {
@@ -278,7 +292,7 @@ TEST_SUITE("World bodies and shapes") {
             world.RemoveShape(b);
             world.RemoveShape(a);
             world.RemoveShape(c);
-            CHECK(world.GetBody(body).first_shape == INVALID_ID);
+            CHECK(std::ranges::empty(world.BodyShapes(body)));
             CHECK(world.IsValid(body));
         }
     }
@@ -691,7 +705,7 @@ TEST_SUITE("World materials") {
     Unit SlideSpeed(Dimensions dimensions, Unit friction) {
         World world = MakeWorld(dimensions);
         BodyId floor = AddFloor(world);
-        world.GetShape(world.GetBody(floor).first_shape).friction = friction;
+        world.GetShape(FirstShape(world, floor)).friction = friction;
         ShapeDef box = Cube();
         box.friction = friction;
         BodyId body = AddBody(world, BodyType::Dynamic, V(Unit{0}, HALF), box, V(Unit{5}, Unit{0}));
@@ -736,9 +750,11 @@ TEST_SUITE("World materials") {
 TEST_SUITE("World triggers and events") {
     TEST_CASE("a trigger reports contacts and events but does not push") {
         World world = MakeWorld();
-        ShapeDef zone = ShapeDef::Box(V(Unit{2}, Unit{2}, Unit{2}));
-        zone.is_trigger = true;
-        BodyId trigger = AddBody(world, BodyType::Static, V(Unit{0}, Unit{0}), zone);
+        BodyId trigger = AddFilteredBody(world,
+                                         BodyType::Static,
+                                         V(Unit{0}, Unit{0}),
+                                         ShapeDef::Box(V(Unit{2}, Unit{2}, Unit{2})),
+                                         {.is_trigger = true});
         BodyId body = AddBody(world, BodyType::Dynamic, V(Unit{0}, Unit{5}), Ball());
 
         Vec3 velocity;
@@ -776,9 +792,8 @@ TEST_SUITE("World triggers and events") {
     TEST_CASE("a trigger on a dynamic body passes through the floor") {
         World world = MakeWorld();
         AddFloor(world);
-        ShapeDef ghost = Ball();
-        ghost.is_trigger = true;
-        BodyId body = AddBody(world, BodyType::Dynamic, V(Unit{0}, HALF), ghost);
+        BodyId body = AddFilteredBody(
+            world, BodyType::Dynamic, V(Unit{0}, HALF), Ball(), {.is_trigger = true});
         world.Step();
         REQUIRE(world.GetContacts().size() == 1);
         CHECK(world.GetContacts()[0].is_trigger);
@@ -899,14 +914,10 @@ TEST_SUITE("World triggers and events") {
 TEST_SUITE("World layers") {
     bool Touches(uint32_t layer_a, uint32_t mask_a, uint32_t layer_b, uint32_t mask_b) {
         World world = MakeWeightlessWorld();
-        ShapeDef a = Ball();
-        a.layer = layer_a;
-        a.mask = mask_a;
-        ShapeDef b = Ball();
-        b.layer = layer_b;
-        b.mask = mask_b;
-        BodyId first = AddBody(world, BodyType::Dynamic, Vec3(), a);
-        BodyId second = AddBody(world, BodyType::Dynamic, V(HALF, Unit{0}), b);
+        BodyId first = AddFilteredBody(
+            world, BodyType::Dynamic, Vec3(), Ball(), {.layer = layer_a, .mask = mask_a});
+        BodyId second = AddFilteredBody(
+            world, BodyType::Dynamic, V(HALF, Unit{0}), Ball(), {.layer = layer_b, .mask = mask_b});
         world.Step();
         bool moved = world.GetBody(first).position != Vec3() ||
                      world.GetBody(second).position != V(HALF, Unit{0});
@@ -915,7 +926,7 @@ TEST_SUITE("World layers") {
         return touching;
     }
 
-    TEST_CASE("shapes touch when either mask matches the other's layer") {
+    TEST_CASE("groups touch when either mask matches the other's layer") {
         CHECK(Touches(1, ALL_LAYERS, 1, ALL_LAYERS));
         CHECK(Touches(1, 2, 2, 0));
         CHECK(Touches(1, 0, 2, 1));
@@ -929,11 +940,11 @@ TEST_SUITE("World layers") {
         RestingCrate scene;
         REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
 
-        scene.world.SetShapeFilter(scene.crate_shape, 2, 2, false);
-        scene.SetMask(scene.floor_shape, 1);
-        CHECK(scene.world.GetShape(scene.crate_shape).layer == 2);
-        CHECK(scene.world.GetShape(scene.crate_shape).mask == 2);
-        CHECK(scene.world.GetShape(scene.floor_shape).mask == 1);
+        scene.world.SetGroupFilter(scene.crate_group, 2, 2, false);
+        scene.SetMask(scene.floor_group, 1);
+        CHECK(scene.world.GetShapeGroup(scene.crate_group).layer == 2);
+        CHECK(scene.world.GetShapeGroup(scene.crate_group).mask == 2);
+        CHECK(scene.world.GetShapeGroup(scene.floor_group).mask == 1);
         CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
 
         scene.world.Step();
@@ -951,12 +962,12 @@ TEST_SUITE("World layers") {
         CHECK(scene.world.GetBody(scene.crate).position.y < before);
     }
 
-    TEST_CASE("turning a shape into a trigger restarts its contacts as triggers") {
+    TEST_CASE("turning a group into a trigger restarts its contacts as triggers") {
         RestingCrate scene;
         REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
 
-        scene.world.SetShapeFilter(scene.crate_shape, 1, ALL_LAYERS, true);
-        CHECK(scene.world.GetShape(scene.crate_shape).is_trigger);
+        scene.world.SetGroupFilter(scene.crate_group, 1, ALL_LAYERS, true);
+        CHECK(scene.world.GetShapeGroup(scene.crate_group).is_trigger);
         CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
 
         scene.world.Step();
@@ -972,8 +983,8 @@ TEST_SUITE("World layers") {
 
     TEST_CASE("widening a static mask wakes the body resting on it") {
         RestingCrate scene;
-        scene.SetMask(scene.crate_shape, 0);
-        scene.SetMask(scene.floor_shape, 0);
+        scene.SetMask(scene.crate_group, 0);
+        scene.SetMask(scene.floor_group, 0);
         Run(scene.world, 120);
         REQUIRE(scene.world.GetBody(scene.crate).position.y < Unit{-1});
 
@@ -983,7 +994,7 @@ TEST_SUITE("World layers") {
         Run(scene.world, 120);
         REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
 
-        scene.SetMask(scene.floor_shape, ALL_LAYERS);
+        scene.SetMask(scene.floor_group, ALL_LAYERS);
         CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
         scene.world.Step();
         REQUIRE(scene.world.GetContactBegins().size() == 1);
@@ -993,9 +1004,9 @@ TEST_SUITE("World layers") {
     TEST_CASE("setting an unchanged filter keeps the body asleep") {
         RestingCrate scene;
         REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
-        scene.SetMask(scene.crate_shape, ALL_LAYERS);
+        scene.SetMask(scene.crate_group, ALL_LAYERS);
         CHECK(scene.world.GetBody(scene.crate).IsSleeping());
-        scene.world.SetShapeFilter(INVALID_ID, 2, 2, true);
+        scene.world.SetGroupFilter(INVALID_ID, 2, 2, true);
     }
 }
 

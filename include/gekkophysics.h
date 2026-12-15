@@ -15,6 +15,7 @@ using namespace GekkoMath;
 
 using BodyId = int32_t;
 using ShapeId = int32_t;
+using ShapeGroupId = int32_t;
 
 constexpr int32_t INVALID_ID = -1;
 constexpr uint32_t ALL_LAYERS = 0xffffffffu;
@@ -79,15 +80,21 @@ struct ShapeDef {
     Vec3 half_extents = Vec3(Unit{1} / 2, Unit{1} / 2, Unit{1} / 2);
     Unit radius = Unit{1} / 2;
     Unit height{2};
-    uint32_t layer = 1;
-    uint32_t mask = ALL_LAYERS;
-    bool is_trigger = false;
     Unit friction = Unit{1} / 2;
     Unit restitution{0};
 
     static ShapeDef Sphere(Unit radius, Vec3 center = Vec3());
     static ShapeDef Box(Vec3 half_extents, Vec3 center = Vec3(), Mat3 rotation = Mat3());
     static ShapeDef Capsule(Unit radius, Unit height, Vec3 center = Vec3(), Mat3 rotation = Mat3());
+};
+
+// Shapes of a group share the filter and one broadphase bounds. Two groups touch when either mask
+// holds the other's layer; a disabled group touches nothing and queries skip it.
+struct ShapeGroupDef {
+    uint32_t layer = 1;
+    uint32_t mask = ALL_LAYERS;
+    bool is_trigger = false;
+    bool enabled = true;
 };
 
 struct Body {
@@ -98,7 +105,7 @@ struct Body {
     Unit gravity_scale{1};
     Unit linear_damping{0};
     uint64_t user_data = 0;
-    ShapeId first_shape = INVALID_ID;
+    ShapeGroupId first_group = INVALID_ID;
     BodyType type = BodyType::Dynamic;
     bool can_sleep = true;
     bool manual = false;
@@ -118,6 +125,17 @@ struct Body {
     }
 };
 
+struct ShapeGroup {
+    BodyId body = INVALID_ID;
+    ShapeGroupId next_group = INVALID_ID;
+    ShapeId first_shape = INVALID_ID;
+    uint32_t layer = 1;
+    uint32_t mask = ALL_LAYERS;
+    bool is_trigger = false;
+    bool enabled = true;
+    uint8_t padding[2] = {};
+};
+
 struct Shape {
     Vec3 center;
     Mat3 rotation;
@@ -127,17 +145,17 @@ struct Shape {
     Unit friction{0};
     Unit restitution{0};
     BodyId body = INVALID_ID;
+    ShapeGroupId group = INVALID_ID;
     ShapeId next_shape = INVALID_ID;
-    uint32_t layer = 1;
-    uint32_t mask = ALL_LAYERS;
     ShapeType type = ShapeType::Sphere;
-    bool is_trigger = false;
-    uint8_t padding[6] = {};
+    uint8_t padding[3] = {};
 };
 
 struct Contact {
     BodyId body_a = INVALID_ID;
     BodyId body_b = INVALID_ID;
+    ShapeGroupId group_a = INVALID_ID;
+    ShapeGroupId group_b = INVALID_ID;
     ShapeId shape_a = INVALID_ID;
     ShapeId shape_b = INVALID_ID;
     // Points from a to b.
@@ -153,6 +171,8 @@ struct Contact {
 struct ContactEvent {
     BodyId body_a = INVALID_ID;
     BodyId body_b = INVALID_ID;
+    ShapeGroupId group_a = INVALID_ID;
+    ShapeGroupId group_b = INVALID_ID;
     ShapeId shape_a = INVALID_ID;
     ShapeId shape_b = INVALID_ID;
     bool is_trigger = false;
@@ -167,6 +187,7 @@ struct QueryFilter {
 
 struct RayHit {
     BodyId body = INVALID_ID;
+    ShapeGroupId group = INVALID_ID;
     ShapeId shape = INVALID_ID;
     Vec3 point;
     // Points out of the hit shape, or against the motion when the query started inside it.
@@ -187,6 +208,7 @@ struct MoveDef {
 
 struct MoveHit {
     BodyId body = INVALID_ID;
+    ShapeGroupId group = INVALID_ID;
     ShapeId shape = INVALID_ID;
     Vec3 point;
     // Points out of the hit shape.
@@ -207,7 +229,41 @@ struct MoveResult {
 
 class World;
 
-// The shape ids of one body, newest first.
+// The groups of one body, newest first.
+class GroupList {
+  public:
+    class Iterator {
+      public:
+        using iterator_concept = std::forward_iterator_tag;
+        using value_type = ShapeGroupId;
+        using difference_type = std::ptrdiff_t;
+
+        Iterator() = default;
+        ShapeGroupId operator*() const;
+        Iterator& operator++();
+        Iterator operator++(int);
+        bool operator==(const Iterator& other) const;
+
+      private:
+        friend class GroupList;
+        Iterator(const World* world, ShapeGroupId id);
+
+        const World* _world = nullptr;
+        ShapeGroupId _id = INVALID_ID;
+    };
+
+    Iterator begin() const;
+    Iterator end() const;
+
+  private:
+    friend class World;
+    GroupList(const World* world, ShapeGroupId first);
+
+    const World* _world = nullptr;
+    ShapeGroupId _first = INVALID_ID;
+};
+
+// The shape ids of one group, or of every group of one body, newest first.
 class ShapeList {
   public:
     class Iterator {
@@ -224,10 +280,14 @@ class ShapeList {
 
       private:
         friend class ShapeList;
-        Iterator(const World* world, ShapeId id);
+        Iterator(const World* world, ShapeGroupId group, bool whole_body);
+
+        void SkipEmptyGroups();
 
         const World* _world = nullptr;
+        ShapeGroupId _group = INVALID_ID;
         ShapeId _id = INVALID_ID;
+        bool _whole_body = false;
     };
 
     Iterator begin() const;
@@ -235,10 +295,11 @@ class ShapeList {
 
   private:
     friend class World;
-    ShapeList(const World* world, ShapeId first);
+    ShapeList(const World* world, ShapeGroupId first, bool whole_body);
 
     const World* _world = nullptr;
-    ShapeId _first = INVALID_ID;
+    ShapeGroupId _first = INVALID_ID;
+    bool _whole_body = false;
 };
 
 class World {
@@ -256,16 +317,29 @@ class World {
     void WakeBody(BodyId id);
     uint32_t BodyCount() const;
 
+    ShapeGroupId AddShapeGroup(BodyId body, const ShapeGroupDef& def = {});
+    // Removes the group with its shapes.
+    void RemoveShapeGroup(ShapeGroupId id);
+    bool IsValidShapeGroup(ShapeGroupId id) const;
+    const ShapeGroup& GetShapeGroup(ShapeGroupId id) const;
+    // Empty for an unknown body.
+    GroupList BodyGroups(BodyId body) const;
+    // Wakes what the group touches. Pairs that stop passing the filter or change between solid
+    // and trigger end in the next step.
+    void SetGroupFilter(ShapeGroupId id, uint32_t layer, uint32_t mask, bool is_trigger);
+    // Wakes what the group touches; disabling it ends its pairs in the next step.
+    void SetGroupEnabled(ShapeGroupId id, bool enabled);
+
+    // Adds to the oldest group of the body, creating a default group when it has none.
     ShapeId AddShape(BodyId body, const ShapeDef& def);
+    ShapeId AddGroupShape(ShapeGroupId group, const ShapeDef& def);
     void RemoveShape(ShapeId id);
     bool IsValidShape(ShapeId id) const;
     Shape& GetShape(ShapeId id);
     const Shape& GetShape(ShapeId id) const;
-    // Empty for an unknown body.
+    // Empty for an unknown body or group.
     ShapeList BodyShapes(BodyId body) const;
-    // Wakes what the shape touches. Pairs that stop passing the filter or change between solid
-    // and trigger end in the next step.
-    void SetShapeFilter(ShapeId id, uint32_t layer, uint32_t mask, bool is_trigger);
+    ShapeList GroupShapes(ShapeGroupId group) const;
 
     void Step();
 
@@ -286,7 +360,8 @@ class World {
     const WorldDef& GetDef() const;
     void SetGravity(const Vec3& gravity);
 
-    // Queries see the current body positions; ties are broken by the lowest shape id.
+    // Queries see the current body positions and filter by group; ties are broken by the lowest
+    // shape id.
     // Closest hit on the segment from `from` to `to`; false when nothing is hit.
     bool
     RayCast(const Vec3& from, const Vec3& to, RayHit& hit, const QueryFilter& filter = {}) const;
@@ -324,10 +399,11 @@ class World {
 
     struct Proxy {
         BodyId body = INVALID_ID;
-        ShapeId shape = INVALID_ID;
+        ShapeGroupId group = INVALID_ID;
         uint32_t layer = 0;
         uint32_t mask = 0;
-        uint32_t world_shape = 0;
+        uint32_t first_shape = 0;
+        uint32_t shape_count = 0;
         BodyType body_type = BodyType::Static;
         bool is_awake = false;
         bool is_trigger = false;
@@ -347,6 +423,7 @@ class World {
 
     WorldDef _def;
     SparseSet<BodyId, Body> _bodies;
+    SparseSet<ShapeGroupId, ShapeGroup> _groups;
     SparseSet<ShapeId, Shape> _shapes;
     Vec<Contact> _contacts;
     Vec<ContactEvent> _begins;
@@ -356,9 +433,12 @@ class World {
 
     Vec<Proxy> _proxies;
     Vec<WorldShape> _world_shapes;
+    Vec<AABB> _shape_bounds;
+    Vec<uint32_t> _shape_proxies;
     Vec<uint32_t> _sweep_order;
+    Vec<uint32_t> _candidates;
     Vec<uint64_t> _pairs;
-    Vec<uint64_t> _pair_proxies;
+    Vec<uint64_t> _pair_shapes;
     std::vector<uint32_t> _pair_order;
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
@@ -388,6 +468,7 @@ class World {
                   RayHit& hit,
                   const QueryFilter& filter) const;
     Vec3 Depenetrate(BodyId id, Vec3 position, Unit margin, const QueryFilter& filter) const;
+    template <typename Visit> void VisitBodyShapes(BodyId id, bool solid_only, Visit&& visit) const;
     template <typename Accept, typename Visit>
     void VisitShapes(const AABB& bounds,
                      const QueryFilter& filter,
@@ -396,6 +477,8 @@ class World {
     void BuildProxies();
     void SortSweepOrder();
     void FindPairs();
+    void FindShapePairs(uint32_t first, uint32_t second);
+    void AddPair(uint32_t a, uint32_t b);
     void FindContacts();
     void UpdateEvents();
     void IntegrateVelocities(Unit dt);
@@ -404,7 +487,8 @@ class World {
     void SolvePositions();
     void UpdateSleep();
     void WakeTouching(BodyId id);
-    void WakeOverlapping(ShapeId id);
+    void WakeOverlapping(ShapeGroupId id);
+    void RemoveGroupShapes(ShapeGroup& group);
     template <typename Match> void DropContacts(Match match);
     static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
     static AABB ComputeAABB(const WorldShape& shape);

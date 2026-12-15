@@ -27,15 +27,22 @@ bool Near(const Vec3& a, const Vec3& b, Unit tolerance = F(1, 1000)) {
     return Near(a.x, b.x, tolerance) && Near(a.y, b.y, tolerance) && Near(a.z, b.z, tolerance);
 }
 
-BodyId
-AddStatic(World& world, const Vec3& position, const ShapeDef& shape, Mat3 rotation = Mat3()) {
+BodyId AddStatic(World& world,
+                 const Vec3& position,
+                 const ShapeDef& shape,
+                 Mat3 rotation = Mat3(),
+                 const ShapeGroupDef& group = {}) {
     BodyDef def;
     def.type = BodyType::Static;
     def.position = position;
     def.rotation = rotation;
     BodyId body = world.CreateBody(def);
-    world.AddShape(body, shape);
+    world.AddGroupShape(world.AddShapeGroup(body, group), shape);
     return body;
+}
+
+ShapeId FirstShape(const World& world, BodyId body) {
+    return *world.BodyShapes(body).begin();
 }
 
 const Unit HALF = F(1, 2);
@@ -218,14 +225,14 @@ TEST_SUITE("World ray casts") {
         BodyId first = AddStatic(world, V(U(5), U(0), U(0)), ShapeDef::Sphere(U(1)));
         BodyId second = AddStatic(world, V(U(5), U(0), U(0)), ShapeDef::Sphere(U(1)));
         BodyId third = AddStatic(world, V(U(5), U(0), U(0)), ShapeDef::Sphere(U(1)));
-        ShapeId first_shape = world.GetBody(first).first_shape;
-        ShapeId third_shape = world.GetBody(third).first_shape;
+        ShapeId first_shape = FirstShape(world, first);
+        ShapeId third_shape = FirstShape(world, third);
         world.RemoveShape(first_shape);
 
         RayHit hit;
         REQUIRE(world.RayCast(V(U(0), U(0), U(0)), V(U(10), U(0), U(0)), hit));
         CHECK(hit.body == second);
-        CHECK(hit.shape == world.GetBody(second).first_shape);
+        CHECK(hit.shape == FirstShape(world, second));
 
         ShapeId again = world.AddShape(first, ShapeDef::Sphere(U(1)));
         CHECK(again == first_shape);
@@ -237,12 +244,10 @@ TEST_SUITE("World ray casts") {
     TEST_CASE("filters by layer, trigger and excluded body") {
         World world;
         BodyId own = AddStatic(world, V(U(0), U(0), U(0)), ShapeDef::Sphere(U(1)));
-        ShapeDef trigger = ShapeDef::Sphere(U(1));
-        trigger.is_trigger = true;
-        BodyId sensor = AddStatic(world, V(U(5), U(0), U(0)), trigger);
-        ShapeDef layered = ShapeDef::Sphere(U(1));
-        layered.layer = 2;
-        BodyId wall = AddStatic(world, V(U(10), U(0), U(0)), layered);
+        BodyId sensor = AddStatic(
+            world, V(U(5), U(0), U(0)), ShapeDef::Sphere(U(1)), Mat3(), {.is_trigger = true});
+        BodyId wall =
+            AddStatic(world, V(U(10), U(0), U(0)), ShapeDef::Sphere(U(1)), Mat3(), {.layer = 2});
         BodyId far = AddStatic(world, V(U(15), U(0), U(0)), ShapeDef::Sphere(U(1)));
 
         const Vec3 from = V(U(0), U(0), U(0));
@@ -331,14 +336,14 @@ TEST_SUITE("World overlap queries") {
         BodyId b = AddStatic(world, V(U(2), U(0), U(0)), ShapeDef::Box(V(HALF, HALF, HALF)));
         BodyId c = AddStatic(world, V(U(-2), U(0), U(0)), ShapeDef::Capsule(HALF, U(3)));
         AddStatic(world, V(U(10), U(0), U(0)), ShapeDef::Sphere(U(1)));
-        world.RemoveShape(world.GetBody(a).first_shape);
+        world.RemoveShape(FirstShape(world, a));
         ShapeId readded = world.AddShape(a, ShapeDef::Sphere(U(1)));
 
         std::span<const ShapeId> results = world.OverlapShape(ShapeDef::Sphere(U(2)), Vec3());
         REQUIRE(results.size() == 3);
         CHECK(results[0] == readded);
-        CHECK(results[1] == world.GetBody(b).first_shape);
-        CHECK(results[2] == world.GetBody(c).first_shape);
+        CHECK(results[1] == FirstShape(world, b));
+        CHECK(results[2] == FirstShape(world, c));
 
         CHECK(world.OverlapShape(ShapeDef::Sphere(U(2)), V(U(10), U(0), U(0))).size() == 1);
         CHECK(world.OverlapShape(ShapeDef::Sphere(HALF), V(U(5), U(0), U(0))).empty());
@@ -347,10 +352,11 @@ TEST_SUITE("World overlap queries") {
     TEST_CASE("rotated query boxes and filters") {
         World world;
         AddStatic(world, V(U(0), U(0), U(0)), ShapeDef::Box(V(HALF, HALF, HALF)));
-        ShapeDef trigger = ShapeDef::Sphere(HALF);
-        trigger.is_trigger = true;
-        trigger.layer = 2;
-        BodyId sensor = AddStatic(world, V(U(2), U(0), U(0)), trigger);
+        BodyId sensor = AddStatic(world,
+                                  V(U(2), U(0), U(0)),
+                                  ShapeDef::Sphere(HALF),
+                                  Mat3(),
+                                  {.layer = 2, .is_trigger = true});
 
         ShapeDef bar = ShapeDef::Box(V(U(2), F(1, 10), F(1, 10)));
         CHECK(world.OverlapShape(bar, V(U(1), U(1), U(0))).empty());
@@ -361,7 +367,7 @@ TEST_SUITE("World overlap queries") {
         filter.mask = 2;
         std::span<const ShapeId> results = world.OverlapShape(bar, V(U(1), U(0), U(0)), {}, filter);
         REQUIRE(results.size() == 1);
-        CHECK(results[0] == world.GetBody(sensor).first_shape);
+        CHECK(results[0] == FirstShape(world, sensor));
         filter.exclude_body = sensor;
         CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), filter).empty());
     }
