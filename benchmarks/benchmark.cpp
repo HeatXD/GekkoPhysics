@@ -55,16 +55,78 @@ void Run(SceneKind kind, int count, int ticks) {
                 static_cast<unsigned long long>(HashBodies(scene)));
 }
 
+void RunQueries(SceneKind kind, int count, int ticks, int queries) {
+    Scene scene;
+    Build(scene, kind, count);
+    bool flat = kind != SceneKind::Mixed3D;
+    int reach = CeilRoot(count, flat ? 2 : 3) + 4;
+    int top = reach * 2 + 4;
+    Rng rng{99u + uint32_t(kind)};
+    auto point = [&]() {
+        return Vec3(Unit{rng.Range(-reach, reach)},
+                    Unit{rng.Range(0, top)},
+                    flat ? Unit{0} : Unit{rng.Range(-reach, reach)});
+    };
+
+    double ray_total = 0;
+    double overlap_total = 0;
+    double cast_total = 0;
+    int ray_hits = 0;
+    int overlaps = 0;
+    int cast_hits = 0;
+    Vec<ShapeId> results;
+    const ShapeDef probe = ShapeDef::Sphere(Fraction(1, 2));
+    for (int tick = 0; tick < ticks; tick++) {
+        scene.world.Step();
+        RayHit hit;
+        Clock::time_point start = Clock::now();
+        for (int i = 0; i < queries; i++) {
+            Vec3 from = point();
+            ray_hits += scene.world.RayCast(from, point(), hit);
+        }
+        Clock::time_point after_rays = Clock::now();
+        for (int i = 0; i < queries; i++) {
+            overlaps += scene.world.OverlapShape(probe, point(), Mat3(), results);
+        }
+        Clock::time_point after_overlaps = Clock::now();
+        for (int i = 0; i < queries; i++) {
+            Vec3 from = point();
+            Vec3 to =
+                from + Vec3(Unit{rng.Range(-5, 5)}, Unit{rng.Range(-5, 5)}, Unit{rng.Range(-5, 5)});
+            cast_hits += scene.world.ShapeCast(probe, Mat3(), from, to, hit);
+        }
+        Clock::time_point after_casts = Clock::now();
+        ray_total += Microseconds(after_rays - start);
+        overlap_total += Microseconds(after_overlaps - after_rays);
+        cast_total += Microseconds(after_casts - after_overlaps);
+    }
+
+    double total = double(ticks) * queries;
+    std::printf("%-10s %6d %10.2f %10.2f %10.2f %8.3f %8.3f %8.3f\n",
+                SCENE_NAMES[int(kind)],
+                count,
+                ray_total / total,
+                overlap_total / total,
+                cast_total / total,
+                ray_hits / total,
+                overlaps / total,
+                cast_hits / total);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     int ticks = 600;
     int max_count = 4000;
+    int query_ticks = 60;
+    int queries = 1000;
     for (int i = 1; i < argc; i++) {
         if (std::strncmp(argv[i], "--ticks=", 8) == 0) {
             ticks = std::atoi(argv[i] + 8);
         } else if (std::strncmp(argv[i], "--max=", 6) == 0) {
             max_count = std::atoi(argv[i] + 6);
+        } else if (std::strncmp(argv[i], "--query-ticks=", 14) == 0) {
+            query_ticks = std::atoi(argv[i] + 14);
         }
     }
 
@@ -83,6 +145,19 @@ int main(int argc, char** argv) {
                 Run(SceneKind(kind), count, ticks);
             }
         }
+    }
+
+    std::printf("\n%-10s %6s %10s %10s %10s %8s %8s %8s\n",
+                "scene",
+                "bodies",
+                "ray us",
+                "overlap us",
+                "cast us",
+                "ray hit",
+                "overlaps",
+                "cast hit");
+    for (int kind = 0; kind < 3; kind++) {
+        RunQueries(SceneKind(kind), 1000, query_ticks, queries);
     }
     return 0;
 }
