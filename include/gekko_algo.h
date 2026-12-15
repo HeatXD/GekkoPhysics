@@ -24,6 +24,15 @@ class Algo {
     static CollisionResult CollideCapsuleOBB(const Capsule& a, const OBB& b);
     static CollisionResult CollideOBBs(const OBB& a, const OBB& b, bool planar = false);
 
+    // Segment casts from `from` to `to`; coordinates must stay within the world limits.
+    // Starting inside reports fraction 0 with the normal against the cast direction.
+    static RayCastResult RayCastSphere(const Vec3& from, const Vec3& to, const Sphere& sphere);
+    static RayCastResult RayCastOBB(const Vec3& from, const Vec3& to, const OBB& obb);
+    static RayCastResult RayCastCapsule(const Vec3& from, const Vec3& to, const Capsule& capsule);
+    // Fractions of `delta` during which `moving` translated by it overlaps `target`.
+    static bool
+    SweepAABB(const AABB& moving, const Vec3& delta, const AABB& target, Unit& enter, Unit& exit);
+
     static AABB ComputeAABB(const Sphere& sphere);
     static AABB ComputeAABB(const OBB& obb);
     static AABB ComputeAABB(const Capsule& capsule);

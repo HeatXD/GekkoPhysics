@@ -32,4 +32,11 @@ struct CollisionResult {
     Vec3 point;
     Unit depth{0};
 };
+
+struct RayCastResult {
+    bool hit = false;
+    Vec3 normal;
+    Vec3 point;
+    Unit fraction{0};
+};
 } // namespace GekkoPhysics
