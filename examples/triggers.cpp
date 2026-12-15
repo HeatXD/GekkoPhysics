@@ -11,7 +11,7 @@ const Unit HALF = Unit{1} / Unit{2};
 
 struct Scene {
     World world;
-    ShapeId area = INVALID_ID;
+    ShapeGroupId area = INVALID_ID;
     std::vector<BodyId> movers;
     int inside = 0;
     int entered = 0;
@@ -31,9 +31,8 @@ void Build(Scene& scene) {
     BodyDef area;
     area.type = BodyType::Static;
     area.position = Vec3(Unit{0}, Unit{2}, Unit{0});
-    ShapeDef area_shape = ShapeDef::Box(Vec3(Unit{2}, Unit{3} / Unit{2}, Unit{3}));
-    area_shape.is_trigger = true;
-    scene.area = scene.world.AddShape(scene.world.CreateBody(area), area_shape);
+    scene.area = scene.world.AddShapeGroup(scene.world.CreateBody(area), {.is_trigger = true});
+    scene.world.AddGroupShape(scene.area, ShapeDef::Box(Vec3(Unit{2}, Unit{3} / Unit{2}, Unit{3})));
 }
 
 void Spawn(Scene& scene, int index) {
@@ -50,7 +49,7 @@ void Spawn(Scene& scene, int index) {
 }
 
 bool TouchesArea(const Scene& scene, const ContactEvent& event) {
-    return event.shape_a == scene.area || event.shape_b == scene.area;
+    return event.group_a == scene.area || event.group_b == scene.area;
 }
 
 void Update(Scene& scene, int tick) {

@@ -22,7 +22,7 @@ build/examples/example_pyramid_2d
 
 ## pile_3d
 
-Spheres, boxes and capsules falling into a container.
+Spheres, boxes, capsules and dumbbells made of three shapes falling into a container.
 
 ```sh
 build/examples/example_pile_3d
@@ -52,7 +52,7 @@ build/examples/example_rollback
 
 ## stress
 
-The benchmark scenes. 1, 2 and 3 pick the scene, up and down the body count. Shows step, save and load time and the save size.
+The benchmark scenes. 1 to 4 pick the scene, up and down the body count. Shows step, save and load time and the save size.
 
 ```sh
 build/examples/example_stress --scene spheres2d --count 1000
