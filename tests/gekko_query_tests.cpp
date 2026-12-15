@@ -334,18 +334,14 @@ TEST_SUITE("World overlap queries") {
         world.RemoveShape(world.GetBody(a).first_shape);
         ShapeId readded = world.AddShape(a, ShapeDef::Sphere(U(1)));
 
-        Vec<ShapeId> results;
-        CHECK(world.OverlapShape(ShapeDef::Sphere(U(2)), Vec3(), Mat3(), results) == 3);
+        std::span<const ShapeId> results = world.OverlapShape(ShapeDef::Sphere(U(2)), Vec3());
         REQUIRE(results.size() == 3);
         CHECK(results[0] == readded);
         CHECK(results[1] == world.GetBody(b).first_shape);
         CHECK(results[2] == world.GetBody(c).first_shape);
 
-        CHECK(world.OverlapShape(ShapeDef::Sphere(U(2)), V(U(10), U(0), U(0)), Mat3(), results) ==
-              1);
-        CHECK(world.OverlapShape(ShapeDef::Sphere(HALF), V(U(5), U(0), U(0)), Mat3(), results) ==
-              0);
-        CHECK(results.size() == 0);
+        CHECK(world.OverlapShape(ShapeDef::Sphere(U(2)), V(U(10), U(0), U(0))).size() == 1);
+        CHECK(world.OverlapShape(ShapeDef::Sphere(HALF), V(U(5), U(0), U(0))).empty());
     }
 
     TEST_CASE("rotated query boxes and filters") {
@@ -357,18 +353,17 @@ TEST_SUITE("World overlap queries") {
         BodyId sensor = AddStatic(world, V(U(2), U(0), U(0)), trigger);
 
         ShapeDef bar = ShapeDef::Box(V(U(2), F(1, 10), F(1, 10)));
-        Vec<ShapeId> results;
-        CHECK(world.OverlapShape(bar, V(U(1), U(1), U(0)), Mat3(), results) == 0);
-        CHECK(world.OverlapShape(bar, V(U(1), U(1), U(0)), Mat3::RotateZ(45), results) == 1);
+        CHECK(world.OverlapShape(bar, V(U(1), U(1), U(0))).empty());
+        CHECK(world.OverlapShape(bar, V(U(1), U(1), U(0)), Mat3::RotateZ(45)).size() == 1);
 
-        QueryFilter filter;
-        filter.include_triggers = true;
-        CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), results, filter) == 2);
+        QueryFilter filter{.include_triggers = true};
+        CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), filter).size() == 2);
         filter.mask = 2;
-        CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), results, filter) == 1);
+        std::span<const ShapeId> results = world.OverlapShape(bar, V(U(1), U(0), U(0)), {}, filter);
+        REQUIRE(results.size() == 1);
         CHECK(results[0] == world.GetBody(sensor).first_shape);
         filter.exclude_body = sensor;
-        CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), results, filter) == 0);
+        CHECK(world.OverlapShape(bar, V(U(1), U(0), U(0)), Mat3(), filter).empty());
     }
 }
 
@@ -510,7 +505,6 @@ TEST_SUITE("Query determinism") {
         using namespace TestScenes;
         Rng rng{seed};
         Recorded recorded;
-        Vec<ShapeId> overlaps;
         for (int i = 0; i < 100; i++) {
             Vec3 from(U(rng.Range(-15, 15)), U(rng.Range(0, 30)), U(rng.Range(-15, 15)));
             Vec3 to(U(rng.Range(-15, 15)), U(rng.Range(0, 30)), U(rng.Range(-15, 15)));
@@ -519,8 +513,9 @@ TEST_SUITE("Query determinism") {
             recorded.Add(found, hit);
             found = world.ShapeCast(ShapeDef::Sphere(F(1, 3)), Mat3(), from, to, hit);
             recorded.Add(found, hit);
-            recorded.values.push_back(world.OverlapShape(
-                ShapeDef::Box(V(U(1), U(2), U(1))), from, Mat3::RotateY(30), overlaps));
+            std::span<const ShapeId> overlaps =
+                world.OverlapShape(ShapeDef::Box(V(U(1), U(2), U(1))), from, Mat3::RotateY(30));
+            recorded.values.push_back(int64_t(overlaps.size()));
             for (ShapeId id : overlaps) {
                 recorded.values.push_back(id);
             }

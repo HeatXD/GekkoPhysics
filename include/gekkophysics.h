@@ -4,6 +4,9 @@
 #include "gekko_ds.h"
 #include "gekko_shapes.h"
 
+#include <cstddef>
+#include <iterator>
+#include <span>
 #include <vector>
 
 namespace GekkoPhysics {
@@ -55,9 +58,9 @@ struct WorldDef {
 
 struct BodyDef {
     BodyType type = BodyType::Dynamic;
-    Vec3 position;
-    Mat3 rotation;
-    Vec3 velocity;
+    Vec3 position{};
+    Mat3 rotation{};
+    Vec3 velocity{};
     Unit mass{1};
     Unit gravity_scale{1};
     Unit linear_damping{0};
@@ -70,8 +73,8 @@ struct BodyDef {
 
 struct ShapeDef {
     ShapeType type = ShapeType::Sphere;
-    Vec3 center;
-    Mat3 rotation;
+    Vec3 center{};
+    Mat3 rotation{};
     // Boxes use half_extents, spheres radius, capsules radius and height (caps included) along y.
     Vec3 half_extents = Vec3(Unit{1} / 2, Unit{1} / 2, Unit{1} / 2);
     Unit radius = Unit{1} / 2;
@@ -202,11 +205,47 @@ struct MoveResult {
     bool on_ceiling = false;
 };
 
+class World;
+
+// The shape ids of one body, newest first.
+class ShapeList {
+  public:
+    class Iterator {
+      public:
+        using iterator_concept = std::forward_iterator_tag;
+        using value_type = ShapeId;
+        using difference_type = std::ptrdiff_t;
+
+        Iterator() = default;
+        ShapeId operator*() const;
+        Iterator& operator++();
+        Iterator operator++(int);
+        bool operator==(const Iterator& other) const;
+
+      private:
+        friend class ShapeList;
+        Iterator(const World* world, ShapeId id);
+
+        const World* _world = nullptr;
+        ShapeId _id = INVALID_ID;
+    };
+
+    Iterator begin() const;
+    Iterator end() const;
+
+  private:
+    friend class World;
+    ShapeList(const World* world, ShapeId first);
+
+    const World* _world = nullptr;
+    ShapeId _first = INVALID_ID;
+};
+
 class World {
   public:
-    explicit World(const WorldDef& def = WorldDef());
+    explicit World(const WorldDef& def = {});
 
-    BodyId CreateBody(const BodyDef& def);
+    BodyId CreateBody(const BodyDef& def = {});
     void DestroyBody(BodyId id);
     bool IsValid(BodyId id) const;
     Body& GetBody(BodyId id);
@@ -222,6 +261,8 @@ class World {
     bool IsValidShape(ShapeId id) const;
     Shape& GetShape(ShapeId id);
     const Shape& GetShape(ShapeId id) const;
+    // Empty for an unknown body.
+    ShapeList BodyShapes(BodyId body) const;
     // Wakes what the shape touches. Pairs that stop passing the filter or change between solid
     // and trigger end in the next step.
     void SetShapeFilter(ShapeId id, uint32_t layer, uint32_t mask, bool is_trigger);
@@ -229,18 +270,17 @@ class World {
     void Step();
 
     // Every touching pair from the last step, sorted by shape.
-    const Vec<Contact>& GetContacts() const;
+    std::span<const Contact> GetContacts() const;
     // Pairs that started or stopped touching in the last step. Destroying a body or removing a
     // shape ends its pairs in the next step.
-    const Vec<ContactEvent>& GetContactBegins() const;
-    const Vec<ContactEvent>& GetContactEnds() const;
+    std::span<const ContactEvent> GetContactBegins() const;
+    std::span<const ContactEvent> GetContactEnds() const;
 
-    // Saves are compact and identical for identical worlds. Load returns false and keeps the
-    // world unchanged when the data is not a valid save.
-    void Save(Vec<uint8_t>& out) const;
-    bool Load(const uint8_t* data, size_t size);
-    void Save(MemStream& stream) const;
-    bool Load(MemStream& stream);
+    // Saves are compact and identical for identical worlds. The bytes stay valid until the next
+    // save.
+    std::span<const uint8_t> Save() const;
+    // Returns false and keeps the world unchanged when the data is not a valid save.
+    bool Load(std::span<const uint8_t> data);
     uint64_t Checksum() const;
 
     const WorldDef& GetDef() const;
@@ -250,24 +290,25 @@ class World {
     // Closest hit on the segment from `from` to `to`; false when nothing is hit.
     bool
     RayCast(const Vec3& from, const Vec3& to, RayHit& hit, const QueryFilter& filter = {}) const;
-    // Every shape overlapping the given shape placed at position and rotation, sorted by shape id.
-    uint32_t OverlapShape(const ShapeDef& shape,
-                          const Vec3& position,
-                          const Mat3& rotation,
-                          Vec<ShapeId>& results,
-                          const QueryFilter& filter = {}) const;
     // Sweeps a shape from `from` to `to`; the fraction is where it first touches something.
-    // Moves the body by velocity for one tick, sliding along what it hits, and returns the velocity
-    // left after sliding. Meant for kinematic bodies whose own velocity stays zero.
-    MoveResult MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def = {});
-    // Every hit of the last MoveAndSlide in order, including the floor snap.
-    const Vec<MoveHit>& GetMoveHits() const;
     bool ShapeCast(const ShapeDef& shape,
                    const Mat3& rotation,
                    const Vec3& from,
                    const Vec3& to,
                    RayHit& hit,
                    const QueryFilter& filter = {}) const;
+    // Every shape overlapping the given shape placed at position and rotation, sorted by shape id.
+    // The ids stay valid until the next overlap query.
+    std::span<const ShapeId> OverlapShape(const ShapeDef& shape,
+                                          const Vec3& position,
+                                          const Mat3& rotation = {},
+                                          const QueryFilter& filter = {}) const;
+
+    // Moves the body by velocity for one tick, sliding along what it hits, and returns the velocity
+    // left after sliding. Meant for kinematic bodies whose own velocity stays zero.
+    MoveResult MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def = {});
+    // Every hit of the last MoveAndSlide in order, including the floor snap.
+    std::span<const MoveHit> GetMoveHits() const;
 
     void SetDebugDraw(DebugDraw* debug_draw);
     void DrawDebug() const;
@@ -325,9 +366,13 @@ class World {
     std::vector<int32_t> _island_parents;
     std::vector<uint8_t> _island_still_ticks;
 
+    mutable Vec<uint8_t> _saved;
+    mutable Vec<ShapeId> _overlaps;
+
     Unit _wake_speed{0};
     DebugDraw* _debug_draw = nullptr;
 
+    void Save(Vec<uint8_t>& out) const;
     bool IsPlanar() const;
     Vec3 QueryPoint(const Vec3& point) const;
     WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;

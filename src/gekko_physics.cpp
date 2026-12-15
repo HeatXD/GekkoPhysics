@@ -453,6 +453,41 @@ bool World::IsValidShape(ShapeId id) const {
     return _shapes.contains(id);
 }
 
+ShapeList World::BodyShapes(BodyId body) const {
+    return ShapeList(this, _bodies.contains(body) ? _bodies.get(body).first_shape : INVALID_ID);
+}
+
+ShapeList::ShapeList(const World* world, ShapeId first) : _world(world), _first(first) {}
+
+ShapeList::Iterator ShapeList::begin() const {
+    return Iterator(_world, _first);
+}
+
+ShapeList::Iterator ShapeList::end() const {
+    return Iterator(_world, INVALID_ID);
+}
+
+ShapeList::Iterator::Iterator(const World* world, ShapeId id) : _world(world), _id(id) {}
+
+ShapeId ShapeList::Iterator::operator*() const {
+    return _id;
+}
+
+ShapeList::Iterator& ShapeList::Iterator::operator++() {
+    _id = _world->GetShape(_id).next_shape;
+    return *this;
+}
+
+ShapeList::Iterator ShapeList::Iterator::operator++(int) {
+    Iterator previous = *this;
+    ++*this;
+    return previous;
+}
+
+bool ShapeList::Iterator::operator==(const Iterator& other) const {
+    return _id == other._id;
+}
+
 Shape& World::GetShape(ShapeId id) {
     return _shapes.get(id);
 }
@@ -496,16 +531,16 @@ void World::WakeOverlapping(ShapeId id) {
     });
 }
 
-const Vec<Contact>& World::GetContacts() const {
-    return _contacts;
+std::span<const Contact> World::GetContacts() const {
+    return {_contacts.data(), _contacts.size()};
 }
 
-const Vec<ContactEvent>& World::GetContactBegins() const {
-    return _begins;
+std::span<const ContactEvent> World::GetContactBegins() const {
+    return {_begins.data(), _begins.size()};
 }
 
-const Vec<ContactEvent>& World::GetContactEnds() const {
-    return _ends;
+std::span<const ContactEvent> World::GetContactEnds() const {
+    return {_ends.data(), _ends.size()};
 }
 
 const WorldDef& World::GetDef() const {
@@ -540,8 +575,14 @@ void World::Save(Vec<uint8_t>& out) const {
     }
 }
 
-bool World::Load(const uint8_t* data, size_t size) {
-    StateReader reader(data, size);
+std::span<const uint8_t> World::Save() const {
+    _saved.clear();
+    Save(_saved);
+    return {_saved.data(), _saved.size()};
+}
+
+bool World::Load(std::span<const uint8_t> data) {
+    StateReader reader(data.data(), data.size());
     if (reader.Read() != SAVE_VERSION) {
         return false;
     }
@@ -579,18 +620,6 @@ bool World::Load(const uint8_t* data, size_t size) {
     _begins.clear();
     _ends.clear();
     return true;
-}
-
-void World::Save(MemStream& stream) const {
-    Vec<uint8_t> bytes;
-    Save(bytes);
-    stream.write_chunk(bytes.data(), bytes.size());
-}
-
-bool World::Load(MemStream& stream) {
-    uint32_t size = 0;
-    const uint8_t* data = stream.read_chunk(size);
-    return data && Load(data, size);
 }
 
 uint64_t World::Checksum() const {
@@ -1200,11 +1229,11 @@ bool World::RayCast(const Vec3& from,
     return found;
 }
 
-uint32_t World::OverlapShape(const ShapeDef& shape,
-                             const Vec3& position,
-                             const Mat3& rotation,
-                             Vec<ShapeId>& results,
-                             const QueryFilter& filter) const {
+std::span<const ShapeId> World::OverlapShape(const ShapeDef& shape,
+                                             const Vec3& position,
+                                             const Mat3& rotation,
+                                             const QueryFilter& filter) const {
+    Vec<ShapeId>& results = _overlaps;
     results.clear();
     const WorldShape query = MakeQueryShape(shape, position, rotation);
     const bool planar = IsPlanar();
@@ -1214,7 +1243,7 @@ uint32_t World::OverlapShape(const ShapeDef& shape,
         }
     });
     std::sort(results.begin(), results.end());
-    return results.size();
+    return {results.data(), results.size()};
 }
 
 bool World::ShapeCast(const ShapeDef& shape,
@@ -1425,8 +1454,8 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
     return result;
 }
 
-const Vec<MoveHit>& World::GetMoveHits() const {
-    return _move_hits;
+std::span<const MoveHit> World::GetMoveHits() const {
+    return {_move_hits.data(), _move_hits.size()};
 }
 
 void World::SetDebugDraw(DebugDraw* debug_draw) {

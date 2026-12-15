@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         app.DrawWorld(world);
         EndMode3D();
         app.DrawHud(
-            {TextFormat("bodies %u  contacts %u", world.BodyCount(), world.GetContacts().size()),
+            {TextFormat("bodies %u  contacts %zu", world.BodyCount(), world.GetContacts().size()),
              "left click: drop a sphere",
              "right click: drop a box",
              "R: reset"});

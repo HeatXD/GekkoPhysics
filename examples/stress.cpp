@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
                                 stats.save_microseconds,
                                 stats.load_microseconds,
                                 stats.save_bytes),
-                     TextFormat("%s  bodies %u  contacts %u",
+                     TextFormat("%s  bodies %u  contacts %zu",
                                 SCENE_NAMES[int(kind)],
                                 scene.world.BodyCount(),
                                 scene.world.GetContacts().size()),

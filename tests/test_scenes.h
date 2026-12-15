@@ -112,18 +112,13 @@ inline void Build(Scene& scene, SceneKind kind, int count) {
     }
 }
 
-inline std::vector<uint8_t> Save(World& world) {
-    Vec<uint8_t> buffer;
-    MemStream stream(&buffer);
-    world.Save(stream);
-    return std::vector<uint8_t>(buffer.begin(), buffer.end());
+inline std::vector<uint8_t> Save(const World& world) {
+    std::span<const uint8_t> bytes = world.Save();
+    return std::vector<uint8_t>(bytes.begin(), bytes.end());
 }
 
 inline void Load(World& world, const std::vector<uint8_t>& bytes) {
-    Vec<uint8_t> buffer;
-    buffer.push_back_range(bytes.data(), uint32_t(bytes.size()));
-    MemStream stream(&buffer);
-    world.Load(stream);
+    world.Load(bytes);
 }
 
 inline void HashBytes(uint64_t& hash, const void* data, size_t size) {
@@ -135,8 +130,10 @@ inline void HashBytes(uint64_t& hash, const void* data, size_t size) {
 }
 
 inline uint64_t HashState(World& world) {
-    std::vector<uint8_t> bytes = Save(world);
+    std::span<const uint8_t> bytes = world.Save();
+    const uint32_t size = uint32_t(bytes.size());
     uint64_t hash = 1469598103934665603ull;
+    HashBytes(hash, &size, sizeof(size));
     HashBytes(hash, bytes.data(), bytes.size());
     return hash;
 }

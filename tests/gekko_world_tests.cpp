@@ -86,12 +86,8 @@ struct RestingCrate {
 };
 
 std::vector<ShapeId> ShapesOf(const World& world, BodyId body) {
-    std::vector<ShapeId> shapes;
-    for (ShapeId id = world.GetBody(body).first_shape; id != INVALID_ID;
-         id = world.GetShape(id).next_shape) {
-        shapes.push_back(id);
-    }
-    return shapes;
+    ShapeList shapes = world.BodyShapes(body);
+    return std::vector<ShapeId>(shapes.begin(), shapes.end());
 }
 
 uint64_t Key(ShapeId a, ShapeId b) {
@@ -104,7 +100,7 @@ bool InRange(const Vec3& v, int64_t limit) {
     return v.x >= low && v.x <= high && v.y >= low && v.y <= high && v.z >= low && v.z <= high;
 }
 
-bool SameEvents(const Vec<ContactEvent>& a, const Vec<ContactEvent>& b) {
+bool SameEvents(std::span<const ContactEvent> a, std::span<const ContactEvent> b) {
     if (a.size() != b.size()) {
         return false;
     }
@@ -116,7 +112,7 @@ bool SameEvents(const Vec<ContactEvent>& a, const Vec<ContactEvent>& b) {
     return true;
 }
 
-bool SameContacts(const Vec<Contact>& a, const Vec<Contact>& b) {
+bool SameContacts(std::span<const Contact> a, std::span<const Contact> b) {
     if (a.size() != b.size()) {
         return false;
     }
@@ -388,10 +384,8 @@ TEST_SUITE("World body types") {
             BodyId crate = AddBody(world, BodyType::Dynamic, V(Unit{0}, Unit{1}), Cube());
             Run(world, 30);
 
-            Vec<uint8_t> saved;
-            world.Save(saved);
             World copy = MakeWorld();
-            REQUIRE(copy.Load(saved.data(), saved.size()));
+            REQUIRE(copy.Load(world.Save()));
             CHECK(copy.GetBody(platform).manual == manual);
             for (int tick = 0; tick < 30; tick++) {
                 world.Step();
@@ -847,9 +841,9 @@ TEST_SUITE("World triggers and events") {
         world.Step();
         REQUIRE(world.GetContacts().size() == 5);
         REQUIRE(world.GetContactBegins().size() == 5);
-        const Vec<Contact>& contacts = world.GetContacts();
-        const Vec<ContactEvent>& begins = world.GetContactBegins();
-        for (uint32_t i = 0; i < contacts.size(); i++) {
+        std::span<const Contact> contacts = world.GetContacts();
+        std::span<const ContactEvent> begins = world.GetContactBegins();
+        for (size_t i = 0; i < contacts.size(); i++) {
             CHECK(contacts[i].shape_a < contacts[i].shape_b);
             CHECK(contacts[i].shape_a == begins[i].shape_a);
             CHECK(contacts[i].shape_b == begins[i].shape_b);

@@ -23,7 +23,7 @@ int main() {
         world.Step();
         if (tick % 10 == 0) {
             const Body& body = world.GetBody(box);
-            std::printf("tick %2d  y %6.3f  velocity %7.3f  contacts %u\n",
+            std::printf("tick %2d  y %6.3f  velocity %7.3f  contacts %zu\n",
                         tick,
                         static_cast<double>(body.position.y),
                         static_cast<double>(body.velocity.y),

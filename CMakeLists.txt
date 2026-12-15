@@ -23,6 +23,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
     add_executable(GekkoPhysicsTests
         tests/main.cpp
         tests/gekko_algo_tests.cpp
+        tests/gekko_api_tests.cpp
         tests/gekko_character_tests.cpp
         tests/gekko_determinism_tests.cpp
         tests/gekko_ds_tests.cpp

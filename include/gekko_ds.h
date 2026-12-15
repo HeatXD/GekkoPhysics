@@ -185,6 +185,9 @@ template <typename T> class Vec {
     T* data() {
         return _data;
     }
+    const T* data() const {
+        return _data;
+    }
 
     T* begin() {
         return _data;

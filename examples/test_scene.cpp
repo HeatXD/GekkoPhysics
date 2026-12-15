@@ -111,7 +111,7 @@ int main(int argc, char** argv) {
         app.DrawWorld(world);
         EndMode3D();
         app.DrawHud(
-            {TextFormat("scene %s  contacts %u", SCENE_NAMES[scene], world.GetContacts().size()),
+            {TextFormat("scene %s  contacts %zu", SCENE_NAMES[scene], world.GetContacts().size()),
              "arrows: move, space: jump, tab: next scene",
              "right drag: orbit, wheel: zoom"});
         app.EndFrame();

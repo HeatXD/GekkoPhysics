@@ -14,7 +14,7 @@ const int MAX_BALLS = 120;
 const Unit HALF = Unit{1} / Unit{2};
 
 struct Frame {
-    Vec<uint8_t> state;
+    std::vector<uint8_t> state;
     int input = 0;
     uint64_t hash = 0;
 };
@@ -47,26 +47,6 @@ void Build(Game& game) {
     game.world.AddShape(game.paddle, ShapeDef::Box(Vec3(Unit{3}, HALF / Unit{2}, HALF)));
 }
 
-uint64_t Hash(const Vec<uint8_t>& bytes) {
-    uint64_t hash = 1469598103934665603ull;
-    for (uint8_t byte : bytes) {
-        hash = (hash ^ byte) * 1099511628211ull;
-    }
-    return hash;
-}
-
-Vec<uint8_t> Save(const World& world) {
-    Vec<uint8_t> bytes;
-    MemStream stream(&bytes);
-    world.Save(stream);
-    return bytes;
-}
-
-void Load(World& world, Vec<uint8_t>& bytes) {
-    MemStream stream(&bytes);
-    world.Load(stream);
-}
-
 void Simulate(Game& game, int input, Examples::App& app) {
     int tick = game.tick;
     Body& paddle = game.world.GetBody(game.paddle);
@@ -84,21 +64,22 @@ void Simulate(Game& game, int input, Examples::App& app) {
 
 void Advance(Game& game, int input, Examples::App& app) {
     Frame& frame = game.history[game.tick % HISTORY];
-    frame.state = Save(game.world);
+    std::span<const uint8_t> state = game.world.Save();
+    frame.state.assign(state.begin(), state.end());
     frame.input = input;
     Simulate(game, input, app);
-    game.history[game.tick % HISTORY].hash = Hash(Save(game.world));
+    game.history[game.tick % HISTORY].hash = game.world.Checksum();
 }
 
 bool Rewind(Game& game, int ticks, Examples::App& app) {
     int present = game.tick;
     uint64_t expected = game.history[present % HISTORY].hash;
     game.tick = present - ticks;
-    Load(game.world, game.history[game.tick % HISTORY].state);
+    game.world.Load(game.history[game.tick % HISTORY].state);
     while (game.tick < present) {
         Simulate(game, game.history[game.tick % HISTORY].input, app);
     }
-    return Hash(Save(game.world)) == expected;
+    return game.world.Checksum() == expected;
 }
 
 } // namespace

@@ -74,7 +74,6 @@ void RunQueries(SceneKind kind, int count, int ticks, int queries) {
     int ray_hits = 0;
     int overlaps = 0;
     int cast_hits = 0;
-    Vec<ShapeId> results;
     const ShapeDef probe = ShapeDef::Sphere(Fraction(1, 2));
     for (int tick = 0; tick < ticks; tick++) {
         scene.world.Step();
@@ -86,7 +85,7 @@ void RunQueries(SceneKind kind, int count, int ticks, int queries) {
         }
         Clock::time_point after_rays = Clock::now();
         for (int i = 0; i < queries; i++) {
-            overlaps += scene.world.OverlapShape(probe, point(), Mat3(), results);
+            overlaps += scene.world.OverlapShape(probe, point()).size();
         }
         Clock::time_point after_overlaps = Clock::now();
         for (int i = 0; i < queries; i++) {
