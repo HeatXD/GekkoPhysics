@@ -1,6 +1,6 @@
 # Getting started
 
-Everything is in `gekkophysics.h`, in the `GekkoPhysics` namespace. A world owns all of its memory; bodies and shapes are `BodyId` and `ShapeId` handles, `INVALID_ID` when missing.
+Everything is in `gekkophysics.h`, in the `GekkoPhysics` namespace. A world owns all of its memory; bodies, shape groups and shapes are `BodyId`, `ShapeGroupId` and `ShapeId` handles, `INVALID_ID` when missing.
 
 ## World
 
@@ -33,10 +33,26 @@ world.AddShape(crate, box);
 ```
 
 - **Static** bodies never move. **Kinematic** bodies move by their velocity or by `MoveAndSlide` and push without being pushed; a `manual` one is never moved by the step. **Dynamic** bodies fall, collide and get pushed; they never rotate by themselves.
-- A body can hold several shapes; `BodyShapes(body)` lists them. `center` and `rotation` place a shape on its body, and `Mat3::RotateX`, `RotateY` and `RotateZ` turn one by whole degrees.
-- `ShapeDef::Sphere`, `Box` and `Capsule` start with friction 1/2, no restitution, layer 1 and a mask that touches every layer. Two shapes touch when either mask holds the other's layer. `SetShapeFilter` changes the layer, mask and trigger flag later.
-- A trigger shape (`is_trigger`) reports touches without pushing anything.
+- `ShapeDef::Sphere`, `Box` and `Capsule` start with friction 1/2 and no restitution. `center` and `rotation` place a shape on its body, and `Mat3::RotateX`, `RotateY` and `RotateZ` turn one by whole degrees.
 - `GetBody` gives the body to read or change. Bodies that come to rest sleep until something wakes them: giving one a velocity wakes it, and `WakeBody` wakes one moved by hand.
+
+## Shape groups
+
+Every shape lives in a shape group of its body. A group holds the collision filter and is one entry in the broadphase, so a body made of many shapes costs about as much as one until it gets close to something. `AddShape(body, def)` adds to the body's oldest group and makes a default one when there is none, which is all a simple body needs.
+
+```cpp
+BodyId ship = world.CreateBody();
+world.AddShape(ship, ShapeDef::Box(Vec3(Unit{2}, half, half)));
+world.AddShape(ship, ShapeDef::Sphere(half, Vec3(Unit{2}, Unit{0}, Unit{0})));
+
+ShapeGroupId pickup = world.AddShapeGroup(ship, {.layer = 4, .is_trigger = true});
+world.AddGroupShape(pickup, ShapeDef::Sphere(Unit{3}));
+```
+
+- A group starts on layer 1 with a mask that touches every layer. Two groups touch when either mask holds the other's layer; the groups of one body never touch each other.
+- A trigger group (`is_trigger`) reports touches without pushing anything.
+- `SetGroupFilter` changes the layer, mask and trigger flag later, and `SetGroupEnabled` turns a group off: it touches nothing and queries skip it. Both wake what the group touches, and pairs that stop matching end in the next step.
+- `BodyGroups(body)`, `GroupShapes(group)` and `BodyShapes(body)` list the ids, newest first. `RemoveShapeGroup` removes a group with its shapes.
 
 ## Stepping and events
 
@@ -53,9 +69,9 @@ for (const Contact& contact : world.GetContacts()) {
 Vec3 position = world.GetBody(crate).position;
 ```
 
-Each step advances one tick. `GetContactBegins` and `GetContactEnds` list the pairs that started or stopped touching, with both bodies and shapes and whether it was a trigger. `GetContacts` lists every touching pair with its point, normal and depth. The spans belong to the world and stay valid until the next step.
+Each step advances one tick. `GetContactBegins` and `GetContactEnds` list the pairs that started or stopped touching, with both bodies, groups and shapes and whether it was a trigger. `GetContacts` lists every touching pair with its point, normal and depth. The spans belong to the world and stay valid until the next step.
 
-Destroying a body or removing a shape ends its contacts in the next step.
+Destroying a body or removing a group or shape ends its contacts in the next step.
 
 ## Drawing
 

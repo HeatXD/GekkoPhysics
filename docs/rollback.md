@@ -13,7 +13,7 @@ uint64_t checksum = world.Checksum();
 - The saved bytes belong to the world and stay valid until the next save, so copy them.
 - Identical worlds give identical bytes. `Load` returns false and leaves the world untouched when the data is not a valid save.
 - `Checksum` hashes the state with xxHash, to compare worlds between players.
-- Creating and destroying bodies is part of the state, so spawning during a tick rolls back with everything else.
+- Creating and destroying bodies, groups and shapes is part of the state, so spawning during a tick rolls back with everything else.
 
 ## With GekkoNet
 

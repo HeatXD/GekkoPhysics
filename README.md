@@ -1,6 +1,6 @@
 # GekkoPhysics
 
-Deterministic fixed-point physics for rollback games, in C++20. Every number is a 64-bit fixed point value with 16 fractional bits, so the same inputs give the same bits on every platform, and a world saves and loads as plain bytes. It has 2D and 3D worlds, spheres, boxes and capsules, triggers, contact events, queries, character movement and sleeping, and it fits next to [GekkoNet](https://github.com/HeatXD/GekkoNet).
+Deterministic fixed-point physics for rollback games, in C++20. Every number is a 64-bit fixed point value with 16 fractional bits, so the same inputs give the same bits on every platform, and a world saves and loads as plain bytes. It has 2D and 3D worlds, spheres, boxes and capsules grouped into compound bodies, triggers, contact events, queries, character movement and sleeping, and it fits next to [GekkoNet](https://github.com/HeatXD/GekkoNet).
 
 ```cpp
 #include "gekkophysics.h"
@@ -39,7 +39,7 @@ target_link_libraries(MyGame PRIVATE GekkoPhysics)
 
 ## Docs
 
-- [Getting started](docs/getting-started.md): worlds, bodies, shapes, stepping and events
+- [Getting started](docs/getting-started.md): worlds, bodies, shape groups, stepping and events
 - [Values](docs/values.md): making exact values, limits and deterministic math
 - [Rollback](docs/rollback.md): save, load, checksums and GekkoNet
 - [Characters and queries](docs/characters.md): `MoveAndSlide`, rays, casts and overlaps
