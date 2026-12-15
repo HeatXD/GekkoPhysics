@@ -4,3 +4,6 @@
 [submodule "thirdparty/doctest"]
 	path = thirdparty/doctest
 	url = https://github.com/doctest/doctest
+[submodule "thirdparty/xxhash"]
+	path = thirdparty/xxhash
+	url = https://github.com/Cyan4973/xxHash.git

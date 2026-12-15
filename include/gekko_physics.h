@@ -163,8 +163,13 @@ class World {
     const Vec<ContactEvent>& GetContactBegins() const;
     const Vec<ContactEvent>& GetContactEnds() const;
 
+    // Saves are compact and identical for identical worlds. Load returns false and keeps the
+    // world unchanged when the data is not a valid save.
+    void Save(Vec<uint8_t>& out) const;
+    bool Load(const uint8_t* data, size_t size);
     void Save(MemStream& stream) const;
-    void Load(MemStream& stream);
+    bool Load(MemStream& stream);
+    uint64_t Checksum() const;
 
     const WorldDef& GetDef() const;
     void SetGravity(const Vec3& gravity);
