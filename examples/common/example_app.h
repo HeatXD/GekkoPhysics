@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gekko_physics.h"
+#include "gekkophysics.h"
 #include "raylib.h"
 #include "raylib_debug_draw.h"
 
@@ -22,12 +22,12 @@ class App {
     int Option(const char* name, int fallback) const;
 
     bool Running() const;
-    void Step(GekkoPhysics::World& world);
+    GekkoWorldEvent** Step(GekkoWorld* world, int* count);
     double StepMicroseconds() const;
 
     void BeginFrame();
     // Call between BeginMode3D and EndMode3D.
-    void DrawWorld(GekkoPhysics::World& world);
+    void DrawWorld(GekkoWorld* world);
     void DrawHud(const std::vector<std::string>& lines);
     void EndFrame();
 
@@ -41,6 +41,9 @@ class App {
     int _frame = 0;
     double _step_microseconds = 0;
 };
+
+int AddBody(GekkoWorld* world, const GekkoBodyConfig& body, const GekkoShapeConfig& shape);
+int ContactCount(GekkoWorld* world);
 
 class OrbitCamera {
   public:

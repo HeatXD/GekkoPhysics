@@ -2,55 +2,46 @@
 
 #include <vector>
 
-using namespace GekkoPhysics;
-
 namespace {
 
 const int SPAWN_INTERVAL = 40;
-const Unit HALF = Unit{1} / Unit{2};
+const GekkoFixed HALF = gekko_fixed_ratio(1, 2);
 
 struct Scene {
-    World world;
-    ShapeId area = INVALID_ID;
-    std::vector<BodyId> movers;
+    GekkoWorld* world = nullptr;
+    int area = GEKKO_INVALID;
+    std::vector<int> movers;
     int inside = 0;
     int entered = 0;
     int left = 0;
 };
 
 void Build(Scene& scene) {
+    gekko_world_destroy(&scene.world);
     scene = Scene();
+    GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+    gekko_world_create(&scene.world, &config);
 
-    BodyDef floor;
-    floor.type = BodyType::Static;
-    floor.position = Vec3(Unit{0}, Unit{0} - HALF, Unit{0});
-    ShapeDef ice = ShapeDef::Box(Vec3(Unit{16}, HALF, Unit{4}));
-    ice.friction = Unit{0};
-    scene.world.AddShape(scene.world.CreateBody(floor), ice);
+    GekkoShapeConfig ice = gekko_box(gekko_vec3(GEKKO_FIXED(16), HALF, GEKKO_FIXED(4)));
+    ice.friction = 0;
+    Examples::AddBody(
+        scene.world, gekko_body_config(GekkoStaticBody, gekko_vec3(0, -HALF, 0)), ice);
 
-    BodyDef area;
-    area.type = BodyType::Static;
-    area.position = Vec3(Unit{0}, Unit{2}, Unit{0});
-    ShapeDef area_shape = ShapeDef::Box(Vec3(Unit{2}, Unit{3} / Unit{2}, Unit{3}));
-    area_shape.is_trigger = true;
-    scene.area = scene.world.AddShape(scene.world.CreateBody(area), area_shape);
+    GekkoBodyConfig area = gekko_body_config(GekkoStaticBody, gekko_vec3(0, GEKKO_FIXED(2), 0));
+    GekkoShapeConfig area_shape =
+        gekko_box(gekko_vec3(GEKKO_FIXED(2), gekko_fixed_ratio(3, 2), GEKKO_FIXED(3)));
+    area_shape.trigger = true;
+    scene.area = gekko_shape_add(scene.world, gekko_body_create(scene.world, &area), &area_shape);
 }
 
 void Spawn(Scene& scene, int index) {
-    BodyDef body;
-    body.position = Vec3(Unit{-14}, Unit{1}, Unit{index % 3 - 1} * Unit{2});
-    body.velocity = Vec3(Unit{4 + index % 3}, Unit{0}, Unit{0});
-    BodyId id = scene.world.CreateBody(body);
-    if (index % 2 == 0) {
-        scene.world.AddShape(id, ShapeDef::Sphere(HALF));
-    } else {
-        scene.world.AddShape(id, ShapeDef::Box(Vec3(HALF, HALF, HALF)));
-    }
-    scene.movers.push_back(id);
-}
-
-bool TouchesArea(const Scene& scene, const ContactEvent& event) {
-    return event.shape_a == scene.area || event.shape_b == scene.area;
+    GekkoBodyConfig body = gekko_body_config(
+        GekkoDynamicBody,
+        gekko_vec3(GEKKO_FIXED(-14), GEKKO_FIXED(1), GEKKO_FIXED((index % 3 - 1) * 2)));
+    body.velocity = gekko_vec3(GEKKO_FIXED(4 + index % 3), 0, 0);
+    GekkoShapeConfig shape =
+        index % 2 == 0 ? gekko_sphere(HALF) : gekko_box(gekko_vec3(HALF, HALF, HALF));
+    scene.movers.push_back(Examples::AddBody(scene.world, body, shape));
 }
 
 void Update(Scene& scene, int tick) {
@@ -58,8 +49,8 @@ void Update(Scene& scene, int tick) {
         Spawn(scene, tick / SPAWN_INTERVAL);
     }
     for (size_t i = 0; i < scene.movers.size();) {
-        if (scene.world.GetBody(scene.movers[i]).position.x > Unit{14}) {
-            scene.world.DestroyBody(scene.movers[i]);
+        if (gekko_body_position(scene.world, scene.movers[i]).x > GEKKO_FIXED(14)) {
+            gekko_body_destroy(scene.world, scene.movers[i]);
             scene.movers.erase(scene.movers.begin() + i);
         } else {
             i++;
@@ -67,15 +58,16 @@ void Update(Scene& scene, int tick) {
     }
 }
 
-void CountEvents(Scene& scene) {
-    for (const ContactEvent& event : scene.world.GetContactBegins()) {
-        if (TouchesArea(scene, event)) {
+void CountEvents(Scene& scene, GekkoWorldEvent** events, int count) {
+    for (int i = 0; i < count; i++) {
+        const GekkoWorldEvent& event = *events[i];
+        if (event.data.contact.shape_a != scene.area && event.data.contact.shape_b != scene.area) {
+            continue;
+        }
+        if (event.type == GekkoContactStarted) {
             scene.inside++;
             scene.entered++;
-        }
-    }
-    for (const ContactEvent& event : scene.world.GetContactEnds()) {
-        if (TouchesArea(scene, event)) {
+        } else if (event.type == GekkoContactEnded) {
             scene.inside--;
             scene.left++;
         }
@@ -102,8 +94,9 @@ int main(int argc, char** argv) {
             tick = 0;
         }
         Update(scene, tick++);
-        app.Step(scene.world);
-        CountEvents(scene);
+        int count = 0;
+        GekkoWorldEvent** events = app.Step(scene.world, &count);
+        CountEvents(scene, events, count);
 
         app.BeginFrame();
         BeginMode3D(camera);
@@ -114,10 +107,11 @@ int main(int argc, char** argv) {
         EndMode3D();
         app.DrawHud(
             {TextFormat("inside %d  entered %d  left %d", scene.inside, scene.entered, scene.left),
-             TextFormat("bodies %u", scene.world.BodyCount()),
+             TextFormat("bodies %d", gekko_world_body_count(scene.world)),
              "right drag: orbit, wheel: zoom",
              "R: restart"});
         app.EndFrame();
     }
+    gekko_world_destroy(&scene.world);
     return 0;
 }
