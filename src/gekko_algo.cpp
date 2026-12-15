@@ -216,64 +216,53 @@ CollisionResult Algo::CollideCapsuleOBB(const Capsule& a, const OBB& b) {
     return best;
 }
 
-CollisionResult Algo::CollideOBBs(const OBB& a, const OBB& b) {
+CollisionResult Algo::CollideOBBs(const OBB& a, const OBB& b, bool planar) {
     CollisionResult result;
 
-    Vec3 axes_a[3] = {a.rotation.cols[0], a.rotation.cols[1], a.rotation.cols[2]};
-    Vec3 axes_b[3] = {b.rotation.cols[0], b.rotation.cols[1], b.rotation.cols[2]};
-
-    Vec3 center_offset = b.center - a.center;
+    const Vec3* axes_a = a.rotation.cols;
+    const Vec3* axes_b = b.rotation.cols;
+    const Vec3 center_offset = b.center - a.center;
 
     Unit min_overlap = Unit{32000};
     Vec3 min_overlap_axis;
 
-    auto test_axis = [&](const Vec3& axis) -> bool {
-        Unit axis_len = length(axis);
-        if (axis_len < Unit{0} + (Unit{1} / Unit{1000}))
-            return true;
-
-        Vec3 normalized = axis / axis_len;
-
+    auto test_axis = [&](const Vec3& normalized) -> bool {
         Unit projection_a = GekkoMath::abs(axes_a[0].Dot(normalized)) * a.half_extents.x +
                             GekkoMath::abs(axes_a[1].Dot(normalized)) * a.half_extents.y +
                             GekkoMath::abs(axes_a[2].Dot(normalized)) * a.half_extents.z;
-
         Unit projection_b = GekkoMath::abs(axes_b[0].Dot(normalized)) * b.half_extents.x +
                             GekkoMath::abs(axes_b[1].Dot(normalized)) * b.half_extents.y +
                             GekkoMath::abs(axes_b[2].Dot(normalized)) * b.half_extents.z;
 
-        Unit center_distance = GekkoMath::abs(center_offset.Dot(normalized));
-        Unit overlap = projection_a + projection_b - center_distance;
-
+        Unit offset = center_offset.Dot(normalized);
+        Unit overlap = projection_a + projection_b - GekkoMath::abs(offset);
         if (overlap < Unit{0})
             return false;
 
         if (overlap < min_overlap) {
             min_overlap = overlap;
-            if (center_offset.Dot(normalized) < Unit{0}) {
-                min_overlap_axis = Vec3(Unit{0}, Unit{0}, Unit{0}) - normalized;
-            } else {
-                min_overlap_axis = normalized;
-            }
+            min_overlap_axis = offset < Unit{0} ? Vec3() - normalized : normalized;
         }
         return true;
     };
 
-    for (int i = 0; i < 3; i++) {
-        if (!test_axis(axes_a[i]))
+    const int face_axes = planar ? 2 : 3;
+    for (int i = 0; i < face_axes; i++) {
+        if (!test_axis(axes_a[i]) || !test_axis(axes_b[i]))
             return result;
     }
 
-    for (int i = 0; i < 3; i++) {
-        if (!test_axis(axes_b[i]))
-            return result;
-    }
-
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            Vec3 cross = axes_a[i].Cross(axes_b[j]);
-            if (!test_axis(cross))
-                return result;
+    if (!planar) {
+        const Unit min_length = Unit{1} / Unit{1000};
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                Vec3 cross = axes_a[i].Cross(axes_b[j]);
+                Unit cross_length = length(cross);
+                if (cross_length < min_length)
+                    continue;
+                if (!test_axis(DivideByLength(cross, cross_length)))
+                    return result;
+            }
         }
     }
 

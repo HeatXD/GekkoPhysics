@@ -51,6 +51,11 @@ struct Link {
     void Reset();
 };
 
+enum class Dimensions : uint8_t {
+    Three,
+    Two,
+};
+
 struct ContactPair {
     Identifier body_a = INVALID_ID;
     Identifier body_b = INVALID_ID;
@@ -79,6 +84,7 @@ class World {
     Vec3 _origin, _up;
     Unit _update_rate{60};
     uint8_t _solver_iterations = 4;
+    Dimensions _dimensions = Dimensions::Three;
 
     struct WorldShape {
         Identifier shape_id = INVALID_ID;
@@ -116,6 +122,9 @@ class World {
     // Sets the expected number of iterations per second (default 60)
     void SetUpdateRate(const Unit& rate);
     void SetSolverIterations(uint8_t iterations);
+    // In two dimensions bodies move in the xy plane and rotate only around z.
+    void SetDimensions(Dimensions dimensions);
+    Dimensions GetDimensions() const;
 
     Identifier CreateBody();
     // Adds a shapegroup to a body.
@@ -164,6 +173,6 @@ class World {
     void SortSweepOrder();
     void FindOverlappingPairs();
     void NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& group_b);
-    static CollisionResult CollideShapes(const WorldShape& a, const WorldShape& b);
+    static CollisionResult CollideShapes(const WorldShape& a, const WorldShape& b, bool planar);
 };
 } // namespace GekkoPhysics

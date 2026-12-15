@@ -53,6 +53,7 @@ inline int CeilRoot(int count, int power) {
 
 inline void Build(Scene& scene, SceneKind kind, int count) {
     bool flat = kind != SceneKind::Mixed3D;
+    scene.world.SetDimensions(flat ? Dimensions::Two : Dimensions::Three);
     int per_row = CeilRoot(count, flat ? 2 : 3);
     int spacing = 2;
     Unit half_width{per_row * spacing / 2 + 4};
