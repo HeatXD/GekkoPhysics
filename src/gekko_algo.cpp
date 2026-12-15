@@ -2,6 +2,8 @@
 
 namespace GekkoPhysics {
 namespace {
+const Unit MIN_AXIS_LENGTH = Unit{1} / Unit{1000};
+
 struct ApproachedRay {
     Vec3 origin;
     Vec3 direction;
@@ -182,7 +184,7 @@ CollisionResult Algo::CollideSpheres(const Sphere& a, const Sphere& b) {
         // midpoint between the two surface points
         Vec3 surface_a = a.center + result.normal * a.radius;
         Vec3 surface_b = b.center - result.normal * b.radius;
-        result.point = (surface_a + surface_b) / Unit{2};
+        result.point = Half(surface_a + surface_b);
     }
     return result;
 }
@@ -261,7 +263,7 @@ CollisionResult Algo::CollideSphereOBB(const Sphere& a, const OBB& b) {
         result.normal = DivideByLength(sphere_to_closest, distance);
         // midpoint between sphere surface and closest point on OBB
         Vec3 surface_a = a.center + result.normal * a.radius;
-        result.point = (surface_a + closest) / Unit{2};
+        result.point = Half(surface_a + closest);
     }
     return result;
 }
@@ -329,12 +331,11 @@ CollisionResult Algo::CollideOBBs(const OBB& a, const OBB& b, bool planar) {
     }
 
     if (!planar) {
-        const Unit min_length = Unit{1} / Unit{1000};
         for (int i = 0; i < 3; i++) {
             for (int j = 0; j < 3; j++) {
                 Vec3 cross = axes_a[i].Cross(axes_b[j]);
                 Unit cross_length = length(cross);
-                if (cross_length < min_length)
+                if (cross_length < MIN_AXIS_LENGTH)
                     continue;
                 if (!test_axis(DivideByLength(cross, cross_length)))
                     return result;
@@ -349,7 +350,7 @@ CollisionResult Algo::CollideOBBs(const OBB& a, const OBB& b, bool planar) {
     // contact point: closest points between the two OBBs
     Vec3 p1 = ClosestPointOnOBB(b.center, a);
     Vec3 p2 = ClosestPointOnOBB(p1, b);
-    result.point = (p1 + p2) / Unit{2};
+    result.point = Half(p1 + p2);
     return result;
 }
 
@@ -437,9 +438,9 @@ RayCastResult Algo::RayCastCapsule(const Vec3& from, const Vec3& to, const Capsu
 
     Vec3 axis = capsule.end - capsule.start;
     Unit height = length(axis);
-    Vec3 center = (capsule.start + capsule.end) / Unit{2};
+    Vec3 center = Half(capsule.start + capsule.end);
     ApproachedRay ray;
-    if (!Approach(from, delta, distance, center, height / Unit{2} + radius, ray)) {
+    if (!Approach(from, delta, distance, center, Half(height) + radius, ray)) {
         return RayCastResult();
     }
 
