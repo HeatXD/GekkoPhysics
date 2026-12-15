@@ -7,6 +7,11 @@
 #include <__msvc_int128.hpp>
 #endif
 
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string_view>
+
 namespace GekkoMath {
 #if defined(_MSC_VER) && !defined(__clang__)
 using Wide = std::_Signed128;
@@ -15,6 +20,57 @@ using Wide = __int128;
 #endif
 
 using Unit = fpm::fixed<int64_t, Wide, 16>;
+
+// num / den rounded to the nearest unit, ties away from zero; 0 when den is 0, saturating.
+inline Unit Ratio(int64_t num, int64_t den) {
+    if (den == 0) {
+        return Unit{0};
+    }
+    const bool negative = (num < 0) != (den < 0);
+    const Wide n = num < 0 ? Wide(0) - Wide(num) : Wide(num);
+    const Wide d = den < 0 ? Wide(0) - Wide(den) : Wide(den);
+    Wide magnitude = ((n << 16) + d / Wide(2)) / d;
+    if (magnitude > Wide(std::numeric_limits<int64_t>::max())) {
+        magnitude = Wide(std::numeric_limits<int64_t>::max());
+    }
+    const int64_t raw = int64_t(magnitude);
+    return Unit::from_raw_value(negative ? -raw : raw);
+}
+
+// Reads a plain decimal like "-1.25" exactly, rounded to the nearest unit.
+inline std::optional<Unit> ParseUnit(std::string_view text) {
+    constexpr int64_t MAX_WHOLE = std::numeric_limits<int64_t>::max() >> 17;
+    constexpr int64_t MAX_SCALE = 1000000000000;
+    const bool negative = text.starts_with('-');
+    if (negative || text.starts_with('+')) {
+        text.remove_prefix(1);
+    }
+    auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+    int64_t whole = 0;
+    int64_t fraction = 0;
+    int64_t scale = 1;
+    bool digits = false;
+    size_t at = 0;
+    for (; at < text.size() && is_digit(text[at]); at++, digits = true) {
+        whole = whole * 10 + (text[at] - '0');
+        if (whole > MAX_WHOLE) {
+            return std::nullopt;
+        }
+    }
+    if (at < text.size() && text[at] == '.') {
+        for (at++; at < text.size() && is_digit(text[at]); at++, digits = true) {
+            if (scale < MAX_SCALE) {
+                fraction = fraction * 10 + (text[at] - '0');
+                scale *= 10;
+            }
+        }
+    }
+    if (!digits || at != text.size()) {
+        return std::nullopt;
+    }
+    const Unit value = Unit::from_raw_value(whole << 16) + Ratio(fraction, scale);
+    return negative ? -value : value;
+}
 
 // VISUALIZATION ONLY
 struct Vec3F {

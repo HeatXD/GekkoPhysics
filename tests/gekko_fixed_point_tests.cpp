@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <type_traits>
 
+using GekkoMath::ParseUnit;
+using GekkoMath::Ratio;
 using GekkoMath::Unit;
 using GekkoMath::Wide;
 
@@ -303,4 +306,43 @@ TEST_CASE("fixed point results are the same on every platform") {
         fnv.Add(accumulator);
     }
     CHECK(fnv.hash == 0x7fead3c5c8af9593ull);
+}
+
+static_assert(!std::is_constructible_v<Unit, double>);
+static_assert(!std::is_constructible_v<Unit, float>);
+
+TEST_CASE("ratios round to the nearest unit, ties away from zero") {
+    CHECK(Ratio(1, 2).raw_value() == ONE_RAW / 2);
+    CHECK(Ratio(-3, 4).raw_value() == -ONE_RAW * 3 / 4);
+    CHECK(Ratio(3, -4).raw_value() == -ONE_RAW * 3 / 4);
+    CHECK(Ratio(1, 3).raw_value() == 21845);
+    CHECK(Ratio(-1, 3).raw_value() == -21845);
+    CHECK(Ratio(2, 3).raw_value() == 43691);
+    CHECK(Ratio(1, 2 * ONE_RAW).raw_value() == 1);
+    CHECK(Ratio(-1, 2 * ONE_RAW).raw_value() == -1);
+    CHECK(Ratio(1, 0) == Unit{0});
+    CHECK(Ratio(INT64_MAX, 1).raw_value() == INT64_MAX);
+    CHECK(Ratio(INT64_MIN, 1).raw_value() == -INT64_MAX);
+    CHECK(Ratio(INT64_MIN, -1).raw_value() == INT64_MAX);
+}
+
+TEST_CASE("decimals are parsed exactly") {
+    CHECK(ParseUnit("-1.25") == Ratio(-5, 4));
+    CHECK(ParseUnit("0.1") == Ratio(1, 10));
+    CHECK(ParseUnit("3") == Unit{3});
+    CHECK(ParseUnit("+2.5") == Ratio(5, 2));
+    CHECK(ParseUnit(".5") == Ratio(1, 2));
+    CHECK(ParseUnit("7.") == Unit{7});
+    CHECK(ParseUnit("-0") == Unit{0});
+    CHECK(ParseUnit("0.33333333333333333333") == Ratio(1, 3));
+
+    CHECK_FALSE(ParseUnit("1.2x"));
+    CHECK_FALSE(ParseUnit(""));
+    CHECK_FALSE(ParseUnit("-"));
+    CHECK_FALSE(ParseUnit("."));
+    CHECK_FALSE(ParseUnit(" 1"));
+    CHECK_FALSE(ParseUnit("1e3"));
+    CHECK_FALSE(ParseUnit("--1"));
+    CHECK_FALSE(ParseUnit("1.2.3"));
+    CHECK_FALSE(ParseUnit("99999999999999999999"));
 }
