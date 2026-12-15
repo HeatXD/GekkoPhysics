@@ -16,6 +16,7 @@ find_package(Threads REQUIRED)
 add_library(GekkoPhysics STATIC
     src/gekko_algo.cpp
     src/gekko_physics.cpp
+    src/gekko_save.cpp
     src/gekko_workers.cpp
 )
 target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
