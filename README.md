@@ -54,7 +54,7 @@ GekkoPhysics is licensed under the [BSD-2-Clause license](LICENSE.md).
 
 | Library | License |
 | --- | --- |
-| [fpm](https://github.com/MikeLankamp/fpm), patched at build time for 64-bit numbers on MSVC | MIT |
-| [xxHash](https://github.com/Cyan4973/xxHash) (checksums) | BSD-2-Clause |
-| [doctest](https://github.com/doctest/doctest) (tests) | MIT |
-| [raylib](https://github.com/raysan5/raylib) (examples) | zlib |
+| [fpm](https://github.com/MikeLankamp/fpm) | MIT |
+| [xxHash](https://github.com/Cyan4973/xxHash) | BSD-2-Clause |
+| [doctest](https://github.com/doctest/doctest) | MIT |
+| [raylib](https://github.com/raysan5/raylib) | zlib |
