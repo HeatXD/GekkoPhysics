@@ -68,10 +68,11 @@ inline void AddCompoundShapes(World& world, BodyId body, Rng& rng, bool split) {
     }
 }
 
-inline void Build(Scene& scene, SceneKind kind, int count) {
+inline void Build(Scene& scene, SceneKind kind, int count, uint8_t thread_count = 1) {
     bool flat = kind == SceneKind::Spheres2D || kind == SceneKind::Boxes2D;
     WorldDef world_def;
     world_def.type = flat ? WorldType::World2D : WorldType::World3D;
+    world_def.thread_count = thread_count;
     scene.world = World(world_def);
     int per_row = CeilRoot(count, flat ? 2 : 3);
     int spacing = kind == SceneKind::Compound3D ? 3 : 2;

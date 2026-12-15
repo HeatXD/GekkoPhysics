@@ -1,6 +1,7 @@
 #include "doctest/doctest.h"
 #include "test_scenes.h"
 
+#include <iterator>
 #include <vector>
 
 using namespace GekkoPhysics;
@@ -72,5 +73,25 @@ TEST_CASE("rolling back and resimulating matches the straight run") {
         }
         CHECK(HashBodies(scene) == expected.bodies);
         CHECK(HashState(scene.world) == expected.state);
+    }
+}
+
+TEST_CASE("every thread count steps to the same bytes") {
+    const uint8_t thread_counts[] = {2, 3, 8};
+    for (const Expected& expected : EXPECTED) {
+        Scene single;
+        Build(single, expected.kind, 1200);
+        std::vector<Scene> threaded(std::size(thread_counts));
+        for (size_t i = 0; i < threaded.size(); i++) {
+            Build(threaded[i], expected.kind, 1200, thread_counts[i]);
+        }
+        for (int tick = 0; tick < 90; tick++) {
+            single.world.Step();
+            const std::vector<uint8_t> bytes = Save(single.world);
+            for (Scene& scene : threaded) {
+                scene.world.Step();
+                REQUIRE(Save(scene.world) == bytes);
+            }
+        }
     }
 }

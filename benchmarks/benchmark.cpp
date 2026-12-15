@@ -18,9 +18,9 @@ double Microseconds(Clock::duration duration) {
     return std::chrono::duration<double, std::micro>(duration).count();
 }
 
-void Run(SceneKind kind, int count, int ticks) {
+void Run(SceneKind kind, int count, int ticks, int threads) {
     Scene scene;
-    Build(scene, kind, count);
+    Build(scene, kind, count, uint8_t(threads));
 
     double tick_total = 0;
     double save_total = 0;
@@ -56,9 +56,9 @@ void Run(SceneKind kind, int count, int ticks) {
                 static_cast<unsigned long long>(HashBodies(scene)));
 }
 
-void RunQueries(SceneKind kind, int count, int ticks, int queries) {
+void RunQueries(SceneKind kind, int count, int ticks, int queries, int threads) {
     Scene scene;
-    Build(scene, kind, count);
+    Build(scene, kind, count, uint8_t(threads));
     bool flat = kind == SceneKind::Spheres2D || kind == SceneKind::Boxes2D;
     int reach = CeilRoot(count, flat ? 2 : 3) + 4;
     int top = reach * 2 + 4;
@@ -120,6 +120,7 @@ int main(int argc, char** argv) {
     int max_count = 10000;
     int query_ticks = 60;
     int queries = 1000;
+    int threads = 1;
     for (int i = 1; i < argc; i++) {
         if (std::strncmp(argv[i], "--ticks=", 8) == 0) {
             ticks = std::atoi(argv[i] + 8);
@@ -127,6 +128,8 @@ int main(int argc, char** argv) {
             max_count = std::atoi(argv[i] + 6);
         } else if (std::strncmp(argv[i], "--query-ticks=", 14) == 0) {
             query_ticks = std::atoi(argv[i] + 14);
+        } else if (std::strncmp(argv[i], "--threads=", 10) == 0) {
+            threads = std::atoi(argv[i] + 10);
         }
     }
 
@@ -142,7 +145,7 @@ int main(int argc, char** argv) {
     for (int kind = 0; kind < SCENE_COUNT; kind++) {
         for (int count : COUNTS) {
             if (count <= max_count) {
-                Run(SceneKind(kind), count, ticks);
+                Run(SceneKind(kind), count, ticks, threads);
             }
         }
     }
@@ -157,7 +160,7 @@ int main(int argc, char** argv) {
                 "overlaps",
                 "cast hit");
     for (int kind = 0; kind < SCENE_COUNT; kind++) {
-        RunQueries(SceneKind(kind), 1000, query_ticks, queries);
+        RunQueries(SceneKind(kind), 1000, query_ticks, queries, threads);
     }
     return 0;
 }
