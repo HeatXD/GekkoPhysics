@@ -23,7 +23,7 @@ if (result.on_floor && jump) {
 
 Feed `result.velocity` into the next move. `on_floor`, `on_wall`, `on_ceiling`, `floor_normal` and `wall_normal` say what the body touched. In the `MoveDef`, `up` and `floor_max_angle` set which slopes count as floor, and `snap_length` keeps the body on the floor walking down steps and slopes. The body's own velocity is left alone.
 
-`GetMoveHits` lists every hit of the last move in order, like Godot's `get_slide_collision`: the body and shape, the point, the normal, the `travel` before the hit and the `remainder` left at it. Dynamic bodies are not pushed by a move; push them yourself:
+`GetMoveHits` lists every hit of the last move in order, like Godot's `get_slide_collision`: the body, group and shape, the point, the normal, the `travel` before the hit and the `remainder` left at it. Dynamic bodies are not pushed by a move; push them yourself:
 
 ```cpp
 for (const MoveHit& hit : world.GetMoveHits()) {
@@ -64,4 +64,5 @@ for (ShapeId shape : world.OverlapShape(probe, center, Mat3(), filter)) {
 
 - `RayCast` finds the first shape the segment hits, `ShapeCast` the first shape a moving shape hits. `hit.fraction` says how far along, from 0 to 1.
 - `OverlapShape` lists every shape overlapping a shape, sorted by id. The span belongs to the world and stays valid until the next overlap query.
-- Triggers are skipped unless `include_triggers` is set, and `mask` picks the layers to look at.
+- Filters use the groups: trigger groups are skipped unless `include_triggers` is set, `mask` picks the group layers to look at, and disabled groups are never seen. Hits carry the `body`, `group` and `shape`.
+- `MoveAndSlide` moves with the enabled solid groups of the body and hits what their masks touch.
