@@ -7,6 +7,8 @@
 #include <__msvc_int128.hpp>
 #endif
 
+#include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -285,8 +287,57 @@ inline Unit abs(Unit num) {
     return fpm::abs(num);
 }
 
+namespace Detail {
+constexpr uint64_t SlowFloorSqrt(uint64_t value) {
+    uint64_t root = 0;
+    while ((root + 1) * (root + 1) <= value) {
+        root++;
+    }
+    return root;
+}
+
+struct SqrtTable {
+    uint8_t roots[256] = {};
+
+    constexpr SqrtTable() {
+        for (uint64_t i = 0; i < 256; i++) {
+            roots[i] = uint8_t(SlowFloorSqrt(i << 8));
+        }
+    }
+};
+
+inline constexpr SqrtTable SQRT_TABLE;
+
+inline uint64_t FloorSqrt(uint64_t value) {
+    constexpr uint64_t MAX_ROOT = 0xffffffffu;
+    const int shift = std::max(0, (int(std::bit_width(value)) - 7) & ~1);
+    uint64_t root = (uint64_t(SQRT_TABLE.roots[value >> shift]) << (shift / 2)) >> 4;
+    root = root < 1 ? 1 : root;
+    root = (root + value / root) / 2;
+    root = (root + value / root) / 2;
+    root = root > MAX_ROOT ? MAX_ROOT : root;
+    while (root * root > value) {
+        root--;
+    }
+    while (root < MAX_ROOT && (root + 1) * (root + 1) <= value) {
+        root++;
+    }
+    return root;
+}
+} // namespace Detail
+
+// Same result as fpm::sqrt, rounded to nearest, but without its bit loop when the value allows.
 inline Unit sqrt(Unit num) {
-    return fpm::sqrt(num);
+    constexpr int64_t FAST_LIMIT = int64_t(1) << (64 - 16);
+    if (num.raw_value() <= 0 || num.raw_value() >= FAST_LIMIT) {
+        return fpm::sqrt(num);
+    }
+    const uint64_t scaled = uint64_t(num.raw_value()) << 16;
+    uint64_t root = Detail::FloorSqrt(scaled);
+    if (scaled - root * root > root) {
+        root++;
+    }
+    return Unit::from_raw_value(int64_t(root));
 }
 
 inline Unit clamp(Unit num, Unit lo, Unit hi) {
@@ -294,7 +345,7 @@ inline Unit clamp(Unit num, Unit lo, Unit hi) {
 }
 
 inline Unit length(const Vec3& vector) {
-    return fpm::sqrt(vector.Dot(vector));
+    return sqrt(vector.Dot(vector));
 }
 
 inline Vec3 DivideByLength(const Vec3& v, Unit len) {
