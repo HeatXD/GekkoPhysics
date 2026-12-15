@@ -11,12 +11,16 @@ option(GEKKOPHYSICS_BUILD_EXAMPLES "Build the examples" OFF)
 
 include(cmake/PatchFpm.cmake)
 
+find_package(Threads REQUIRED)
+
 add_library(GekkoPhysics STATIC
     src/gekko_algo.cpp
     src/gekko_physics.cpp
+    src/gekko_workers.cpp
 )
 target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
 target_include_directories(GekkoPhysics PRIVATE thirdparty/xxhash)
+target_link_libraries(GekkoPhysics PUBLIC Threads::Threads)
 
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()

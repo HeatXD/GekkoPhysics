@@ -3,6 +3,7 @@
 #include "gekko_debug_draw.h"
 #include "gekko_ds.h"
 #include "gekko_shapes.h"
+#include "gekko_workers.h"
 
 #include <cstddef>
 #include <iterator>
@@ -55,6 +56,9 @@ struct WorldDef {
     Vec3 gravity = Vec3(Unit{0}, Unit{-10}, Unit{0});
     Unit ticks_per_second{60};
     uint8_t solver_iterations = 8;
+    // Threads a step may use, the calling thread included. Worlds with few shapes always step on
+    // one thread, and every thread count gives the same results.
+    uint8_t thread_count = 1;
 };
 
 struct BodyDef {
@@ -492,6 +496,8 @@ class World {
     mutable Vec<ShapeId> _overlaps;
 
     Unit _wake_speed{0};
+    uint32_t _threads = 1;
+    WorkerPool _workers;
     DebugDraw* _debug_draw = nullptr;
 
     void Save(Vec<uint8_t>& out) const;
@@ -516,6 +522,8 @@ class World {
                      const QueryFilter& filter,
                      Accept&& accept,
                      Visit&& visit) const;
+    uint32_t TaskCount() const;
+    template <typename Task> void Parallel(uint32_t task_count, Task&& task);
     void BuildProxies();
     void SortSweepOrder();
     void FindPairs();

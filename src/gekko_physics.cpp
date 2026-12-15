@@ -19,6 +19,8 @@ const int MAX_SWEEP_STEPS = 64;
 const int SWEEP_BISECTIONS = 16;
 const Unit QUERY_MARGIN = Unit{1} / Unit{64};
 const Unit QUERY_FRACTION_MARGIN = Unit::from_raw_value(16);
+const uint32_t PARALLEL_SHAPES = 1000;
+const uint32_t TASKS_PER_THREAD = 4;
 const int MIN_CELL_SHIFT = 8;
 const int32_t MAX_CELL_SPAN = 4;
 
@@ -32,6 +34,10 @@ uint32_t CellHash(int32_t x, int32_t y, int32_t z) {
 bool Touching(const AABB& a, const AABB& b) {
     return (a.min.x <= b.max.x) & (b.min.x <= a.max.x) & (a.min.y <= b.max.y) &
            (b.min.y <= a.max.y) & (a.min.z <= b.max.z) & (b.min.z <= a.max.z);
+}
+
+uint32_t ChunkStart(uint32_t count, uint32_t chunks, uint32_t chunk) {
+    return uint32_t(uint64_t(count) * chunk / chunks);
 }
 
 int32_t Cell(Unit value, int shift) {
@@ -366,6 +372,9 @@ World::World(const WorldDef& def) : _def(def) {
     }
     if (_def.solver_iterations == 0) {
         _def.solver_iterations = 1;
+    }
+    if (_def.thread_count == 0) {
+        _def.thread_count = 1;
     }
     _def.gravity = ClampVec(_def.gravity, MAX_SPEED);
 }
@@ -842,6 +851,7 @@ uint64_t World::Checksum() const {
 void World::Step() {
     const Unit dt = ONE / _def.ticks_per_second;
     _wake_speed = length(_def.gravity) * dt + SLEEP_SPEED;
+    _threads = _shapes.active_size() >= PARALLEL_SHAPES ? _def.thread_count : 1;
     IntegrateVelocities(dt);
     FindContacts();
     UpdateEvents();
@@ -981,6 +991,19 @@ World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) co
     return world;
 }
 
+uint32_t World::TaskCount() const {
+    return _threads == 1 ? 1 : _threads * TASKS_PER_THREAD;
+}
+
+template <typename Task> void World::Parallel(uint32_t task_count, Task&& task) {
+    using Callable = std::remove_reference_t<Task>;
+    _workers.Run(
+        _threads,
+        task_count,
+        [](void* context, uint32_t index) { (*static_cast<Callable*>(context))(index); },
+        &task);
+}
+
 void World::BuildProxies() {
     _proxies.clear();
     _shape_slots.clear();
@@ -1016,22 +1039,26 @@ void World::BuildProxies() {
     _shape_proxies.resize(slot_count);
     const Body* bodies = _bodies.begin();
     const Shape* shapes = _shapes.begin();
-    for (uint32_t p = 0; p < _proxies.size(); p++) {
-        Proxy& proxy = _proxies[p];
-        const Body& body = bodies[proxy.body_index];
-        for (uint32_t slot = proxy.first_shape; slot < proxy.first_shape + proxy.shape_count;
-             slot++) {
-            const uint32_t index = _shape_slots[slot];
-            WorldShape& world = _world_shapes[slot];
-            world = MakeWorldShape(shapes[index], body);
-            world.id = _shapes.entity_id(index);
-            _shape_bounds[slot] = ComputeAABB(world);
-            _shape_proxies[slot] = p;
-            proxy.bounds = slot == proxy.first_shape
-                               ? _shape_bounds[slot]
-                               : Algo::UnionAABB(proxy.bounds, _shape_bounds[slot]);
+    const uint32_t chunks = TaskCount();
+    Parallel(chunks, [&](uint32_t chunk) {
+        const uint32_t end = ChunkStart(_proxies.size(), chunks, chunk + 1);
+        for (uint32_t p = ChunkStart(_proxies.size(), chunks, chunk); p < end; p++) {
+            Proxy& proxy = _proxies[p];
+            const Body& body = bodies[proxy.body_index];
+            for (uint32_t slot = proxy.first_shape; slot < proxy.first_shape + proxy.shape_count;
+                 slot++) {
+                const uint32_t index = _shape_slots[slot];
+                WorldShape& world = _world_shapes[slot];
+                world = MakeWorldShape(shapes[index], body);
+                world.id = _shapes.entity_id(index);
+                _shape_bounds[slot] = ComputeAABB(world);
+                _shape_proxies[slot] = p;
+                proxy.bounds = slot == proxy.first_shape
+                                   ? _shape_bounds[slot]
+                                   : Algo::UnionAABB(proxy.bounds, _shape_bounds[slot]);
+            }
         }
-    }
+    });
 }
 
 void World::SortSweepOrder() {
