@@ -2,8 +2,11 @@
 
 #include <cstdint>
 #include <cstring>
-#include <stdexcept>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
 
 namespace GekkoDS {
     // fw declare types
