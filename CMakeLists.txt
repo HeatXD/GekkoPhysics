@@ -15,6 +15,7 @@ find_package(Threads REQUIRED)
 
 add_library(GekkoPhysics STATIC
     src/gekko_algo.cpp
+    src/gekko_algo_casts.cpp
     src/gekko_broadphase.cpp
     src/gekko_character.cpp
     src/gekko_contacts.cpp
