@@ -1,0 +1,139 @@
+#include "example_app.h"
+
+#include "raymath.h"
+#include "rlgl.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+
+namespace Examples {
+
+App::App(int argc, char** argv, const char* title) : _args(argv + 1, argv + argc) {
+    _screenshot = Option("--screenshot", "");
+    _frames = Option("--frames", 300);
+    SetConfigFlags(FLAG_MSAA_4X_HINT);
+    SetTraceLogLevel(LOG_WARNING);
+    InitWindow(WIDTH, HEIGHT, title);
+    SetTargetFPS(60);
+}
+
+App::~App() {
+    CloseWindow();
+}
+
+std::string App::Option(const char* name, const char* fallback) const {
+    for (size_t i = 0; i + 1 < _args.size(); i++) {
+        if (_args[i] == name) {
+            return _args[i + 1];
+        }
+    }
+    return fallback;
+}
+
+int App::Option(const char* name, int fallback) const {
+    std::string value = Option(name, "");
+    return value.empty() ? fallback : std::atoi(value.c_str());
+}
+
+bool App::Running() const {
+    return !WindowShouldClose() && (_screenshot.empty() || _frame < _frames);
+}
+
+void App::Step(GekkoPhysics::World& world) {
+    auto start = std::chrono::steady_clock::now();
+    world.Step();
+    auto end = std::chrono::steady_clock::now();
+    double microseconds = std::chrono::duration<double, std::micro>(end - start).count();
+    _step_microseconds =
+        _step_microseconds == 0 ? microseconds : _step_microseconds * 0.95 + microseconds * 0.05;
+}
+
+double App::StepMicroseconds() const {
+    return _step_microseconds;
+}
+
+void App::BeginFrame() {
+    if (IsKeyPressed(KEY_C)) {
+        draw_contacts = !draw_contacts;
+    }
+    BeginDrawing();
+    ClearBackground(RAYWHITE);
+}
+
+void App::DrawWorld(GekkoPhysics::World& world) {
+    world.SetDebugDraw(&debug_draw);
+    rlDrawRenderBatchActive();
+    rlDisableDepthMask();
+    debug_draw.flags = GekkoPhysics::DrawFlag_Shapes;
+    world.DrawDebug();
+    rlDrawRenderBatchActive();
+    rlEnableDepthMask();
+    if (draw_contacts) {
+        rlDrawRenderBatchActive();
+        rlDisableDepthTest();
+        debug_draw.flags = GekkoPhysics::DrawFlag_Contacts;
+        world.DrawDebug();
+        rlDrawRenderBatchActive();
+        rlEnableDepthTest();
+    }
+}
+
+void App::DrawHud(const std::vector<std::string>& lines) {
+    std::vector<std::string> all;
+    char step[64];
+    std::snprintf(step, sizeof(step), "step %.1f us", _step_microseconds);
+    all.push_back(step);
+    all.insert(all.end(), lines.begin(), lines.end());
+    all.push_back(draw_contacts ? "C: hide contacts" : "C: show contacts");
+
+    int width = 0;
+    for (const std::string& line : all) {
+        width = std::max(width, MeasureText(line.c_str(), 18));
+    }
+    DrawRectangle(6, 6, width + 16, int(all.size()) * 22 + 10, Fade(BLACK, 0.6f));
+    for (size_t i = 0; i < all.size(); i++) {
+        DrawText(all[i].c_str(), 14, 12 + int(i) * 22, 18, i == 0 ? YELLOW : RAYWHITE);
+    }
+}
+
+void App::EndFrame() {
+    _frame++;
+    if (!_screenshot.empty() && _frame == _frames) {
+        rlDrawRenderBatchActive();
+        Image image = LoadImageFromScreen();
+        ExportImage(image, _screenshot.c_str());
+        UnloadImage(image);
+    }
+    EndDrawing();
+}
+
+Camera3D OrbitCamera::Update() {
+    distance *= 1.0f - GetMouseWheelMove() * 0.1f;
+    if (!planar && IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) {
+        Vector2 delta = GetMouseDelta();
+        yaw -= delta.x * 0.3f;
+        pitch = Clamp(pitch + delta.y * 0.3f, -89.0f, 89.0f);
+    }
+
+    Camera3D camera = {};
+    camera.target = target;
+    camera.up = {0, 1, 0};
+    if (planar) {
+        camera.position = {target.x, target.y, target.z + 100};
+        camera.fovy = distance;
+        camera.projection = CAMERA_ORTHOGRAPHIC;
+    } else {
+        float yaw_radians = yaw * DEG2RAD;
+        float pitch_radians = pitch * DEG2RAD;
+        camera.position = {target.x + distance * cosf(pitch_radians) * sinf(yaw_radians),
+                           target.y + distance * sinf(pitch_radians),
+                           target.z + distance * cosf(pitch_radians) * cosf(yaw_radians)};
+        camera.fovy = 45;
+        camera.projection = CAMERA_PERSPECTIVE;
+    }
+    return camera;
+}
+
+} // namespace Examples
