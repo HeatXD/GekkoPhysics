@@ -17,9 +17,9 @@ struct Expected {
 };
 
 const Expected EXPECTED[] = {
-    {SceneKind::Spheres2D, 0x1d2220651f6216e4ull, 0xd5079c3dfcece127ull},
-    {SceneKind::Boxes2D, 0xce28ff0b8c5f5160ull, 0x622bb39dfd8afb7cull},
-    {SceneKind::Mixed3D, 0x4da9716d8209cd1bull, 0xb158234c271b4c16ull},
+    {SceneKind::Spheres2D, 0x9d31edeed3dc04adull, 0xfc94fa0e074d87edull},
+    {SceneKind::Boxes2D, 0xa506cf574d4bc4d9ull, 0x658b4bf03d1b67d2ull},
+    {SceneKind::Mixed3D, 0x2cb855c05bc47896ull, 0xf14b75eab9dcf8c2ull},
 };
 
 } // namespace

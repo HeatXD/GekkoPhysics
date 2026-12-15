@@ -23,6 +23,11 @@ constexpr int64_t MAX_SHAPE_SIZE = 1 << 10;
 constexpr Unit MIN_SHAPE_SIZE = Unit::from_raw_value(64);
 constexpr Unit MIN_MASS = Unit::from_raw_value(64);
 
+// Touching bodies that all stay slower than SLEEP_SPEED for SLEEP_TICKS steps sleep together
+// until something wakes one of them.
+constexpr uint8_t SLEEP_TICKS = 30;
+constexpr Unit SLEEP_SPEED = Unit::from_raw_value(1 << 12);
+
 enum class Dimensions : uint8_t {
     Three,
     Two,
@@ -57,6 +62,7 @@ struct BodyDef {
     Unit gravity_scale{1};
     Unit linear_damping{0};
     uint64_t user_data = 0;
+    bool can_sleep = true;
 };
 
 struct ShapeDef {
@@ -88,10 +94,20 @@ struct Body {
     uint64_t user_data = 0;
     ShapeId first_shape = INVALID_ID;
     BodyType type = BodyType::Dynamic;
-    uint8_t padding[3] = {};
+    bool can_sleep = true;
+    bool is_sleeping = false;
+    uint8_t still_ticks = 0;
 
     bool IsDynamic() const {
         return type == BodyType::Dynamic;
+    }
+
+    bool IsSleeping() const {
+        return is_sleeping;
+    }
+
+    bool IsAwakeDynamic() const {
+        return IsDynamic() && !IsSleeping();
     }
 };
 
@@ -147,6 +163,8 @@ class World {
     const Body& GetBody(BodyId id) const;
     // Mass only matters for dynamic bodies and must be above zero.
     void SetMass(BodyId id, Unit mass);
+    // Call after moving a sleeping body or changing its velocity by hand.
+    void WakeBody(BodyId id);
     uint32_t BodyCount() const;
 
     ShapeId AddShape(BodyId body, const ShapeDef& def);
@@ -159,7 +177,8 @@ class World {
 
     // Every touching pair from the last step, sorted by shape.
     const Vec<Contact>& GetContacts() const;
-    // Pairs that started or stopped touching in the last step.
+    // Pairs that started or stopped touching in the last step. Destroying a body or removing a
+    // shape ends its pairs in the next step.
     const Vec<ContactEvent>& GetContactBegins() const;
     const Vec<ContactEvent>& GetContactEnds() const;
 
@@ -193,12 +212,15 @@ class World {
         uint32_t mask = 0;
         uint32_t world_shape = 0;
         BodyType body_type = BodyType::Static;
+        bool is_awake = false;
         bool is_trigger = false;
         AABB bounds;
     };
 
     struct SolverContact {
         bool active = false;
+        Unit inverse_mass_a{0};
+        Unit inverse_mass_b{0};
         Unit mass{0};
         Unit friction{0};
         Unit target{0};
@@ -212,6 +234,7 @@ class World {
     Vec<Contact> _contacts;
     Vec<ContactEvent> _begins;
     Vec<ContactEvent> _ends;
+    Vec<ContactEvent> _pending_ends;
 
     Vec<Proxy> _proxies;
     Vec<WorldShape> _world_shapes;
@@ -222,7 +245,10 @@ class World {
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
     std::vector<Body*> _contact_bodies;
+    std::vector<int32_t> _island_parents;
+    std::vector<uint8_t> _island_still_ticks;
 
+    Unit _wake_speed{0};
     DebugDraw* _debug_draw = nullptr;
 
     bool IsPlanar() const;
@@ -236,6 +262,9 @@ class World {
     void SolveVelocities();
     void IntegratePositions(Unit dt);
     void SolvePositions();
+    void UpdateSleep();
+    void WakeTouching(BodyId id);
+    template <typename Match> void DropContacts(Match match);
     static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
 };
 } // namespace GekkoPhysics
