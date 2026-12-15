@@ -494,6 +494,10 @@ class World {
     std::vector<CollisionResult> _pair_results;
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
+    std::vector<SolverContact> _solver_islands;
+    std::vector<uint32_t> _solver_parents;
+    std::vector<uint32_t> _island_sizes;
+    std::vector<uint32_t> _island_starts;
     std::vector<Vec3> _solver_vectors;
     std::vector<int32_t> _island_parents;
     std::vector<uint8_t> _island_still_ticks;
@@ -550,6 +554,9 @@ class World {
     void FindContacts();
     void UpdateEvents();
     void IntegrateVelocities(Unit dt);
+    static void Store(Vec3* vectors, const SolverContact& solver, const Vec3& a, const Vec3& b);
+    void GroupSolverIslands();
+    template <typename Solve> void ForEachIsland(Solve&& solve);
     void SolveVelocities();
     void IntegratePositions(Unit dt);
     void SolvePositions();

@@ -1499,6 +1499,82 @@ void World::UpdateEvents() {
     }
 }
 
+GEKKO_FORCE_INLINE void
+World::Store(Vec3* vectors, const SolverContact& solver, const Vec3& a, const Vec3& b) {
+    if (solver.inverse_mass_a != ZERO) {
+        vectors[solver.body_a] = a;
+    }
+    if (solver.inverse_mass_b != ZERO) {
+        vectors[solver.body_b] = b;
+    }
+}
+
+void World::GroupSolverIslands() {
+    _solver_islands.clear();
+    _island_starts.clear();
+    if (_threads == 1) {
+        _island_starts.push_back(0);
+        _island_starts.push_back(_solver_contacts.size());
+        return;
+    }
+    _solver_parents.resize(_bodies.size());
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        _solver_parents[i] = i;
+    }
+    auto root = [this](uint32_t index) {
+        while (_solver_parents[index] != index) {
+            _solver_parents[index] = _solver_parents[_solver_parents[index]];
+            index = _solver_parents[index];
+        }
+        return index;
+    };
+    for (const SolverContact& solver : _solver_contacts) {
+        if (solver.inverse_mass_a != ZERO && solver.inverse_mass_b != ZERO) {
+            const uint32_t a = root(solver.body_a);
+            const uint32_t b = root(solver.body_b);
+            _solver_parents[std::max(a, b)] = std::min(a, b);
+        }
+    }
+
+    _island_sizes.assign(_bodies.size() + 1, 0);
+    for (const SolverContact& solver : _solver_contacts) {
+        _island_sizes[root(solver.inverse_mass_a != ZERO ? solver.body_a : solver.body_b) + 1]++;
+    }
+    for (uint32_t i = 0; i < _bodies.size(); i++) {
+        if (_island_sizes[i + 1] != 0) {
+            _island_starts.push_back(_island_sizes[i]);
+        }
+        _island_sizes[i + 1] += _island_sizes[i];
+    }
+    _island_starts.push_back(_solver_contacts.size());
+    _solver_islands.resize(_solver_contacts.size());
+    for (const SolverContact& solver : _solver_contacts) {
+        const uint32_t island = root(solver.inverse_mass_a != ZERO ? solver.body_a : solver.body_b);
+        _solver_islands[_island_sizes[island]++] = solver;
+    }
+    std::swap(_solver_contacts, _solver_islands);
+}
+
+template <typename Solve> void World::ForEachIsland(Solve&& solve) {
+    const uint32_t island_count = _island_starts.size() - 1;
+    const uint32_t chunks = std::min(TaskCount(), island_count);
+    const uint32_t total = _solver_contacts.size();
+    Parallel(chunks, [&](uint32_t chunk) {
+        auto boundary = [&](uint32_t index) {
+            const uint32_t target = ChunkStart(total, chunks, index);
+            return uint32_t(
+                std::lower_bound(_island_starts.begin(), _island_starts.end() - 1, target) -
+                _island_starts.begin());
+        };
+        const uint32_t first = chunk == 0 ? 0 : boundary(chunk);
+        const uint32_t end = chunk + 1 == chunks ? island_count : boundary(chunk + 1);
+        for (uint32_t island = first; island < end; island++) {
+            solve(_solver_contacts.data() + _island_starts[island],
+                  _solver_contacts.data() + _island_starts[island + 1]);
+        }
+    });
+}
+
 void World::SolveVelocities() {
     _solver_contacts.clear();
     Body* bodies = _bodies.begin();
@@ -1546,38 +1622,43 @@ void World::SolveVelocities() {
         _solver_contacts.push_back(solver);
     }
 
+    GroupSolverIslands();
     _solver_vectors.resize(_bodies.size());
     for (uint32_t i = 0; i < _bodies.size(); i++) {
         _solver_vectors[i] = bodies[i].velocity;
     }
     Vec3* velocities = _solver_vectors.data();
     const uint8_t tangent_count = IsPlanar() ? 1 : 2;
-    for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
-        for (SolverContact& solver : _solver_contacts) {
-            Vec3& a = velocities[solver.body_a];
-            Vec3& b = velocities[solver.body_b];
-            auto apply = [&](const Vec3& direction, Unit impulse) {
-                a -= direction * (impulse * solver.inverse_mass_a);
-                b += direction * (impulse * solver.inverse_mass_b);
-            };
+    const uint8_t iterations = _def.solver_iterations;
+    ForEachIsland([&](SolverContact* first, SolverContact* end) {
+        for (uint8_t iteration = 0; iteration < iterations; iteration++) {
+            for (SolverContact* solver = first; solver != end; ++solver) {
+                Vec3 a = velocities[solver->body_a];
+                Vec3 b = velocities[solver->body_b];
+                auto apply = [&](const Vec3& direction, Unit impulse) {
+                    a -= direction * (impulse * solver->inverse_mass_a);
+                    b += direction * (impulse * solver->inverse_mass_b);
+                };
 
-            Unit speed = (b - a).Dot(solver.normal);
-            Unit impulse = (solver.bounce - speed) * solver.mass;
-            Unit total = std::max(solver.normal_impulse + impulse, ZERO);
-            apply(solver.normal, total - solver.normal_impulse);
-            solver.normal_impulse = total;
+                Unit speed = (b - a).Dot(solver->normal);
+                Unit impulse = (solver->bounce - speed) * solver->mass;
+                Unit total = std::max(solver->normal_impulse + impulse, ZERO);
+                apply(solver->normal, total - solver->normal_impulse);
+                solver->normal_impulse = total;
 
-            Unit limit = solver.friction * solver.normal_impulse;
-            for (uint8_t t = 0; t < tangent_count; t++) {
-                const Vec3& tangent = solver.tangents[t];
-                Unit slide = (b - a).Dot(tangent);
-                Unit friction =
-                    clamp(solver.tangent_impulses[t] - slide * solver.mass, ZERO - limit, limit);
-                apply(tangent, friction - solver.tangent_impulses[t]);
-                solver.tangent_impulses[t] = friction;
+                Unit limit = solver->friction * solver->normal_impulse;
+                for (uint8_t t = 0; t < tangent_count; t++) {
+                    const Vec3& tangent = solver->tangents[t];
+                    Unit slide = (b - a).Dot(tangent);
+                    Unit friction = clamp(
+                        solver->tangent_impulses[t] - slide * solver->mass, ZERO - limit, limit);
+                    apply(tangent, friction - solver->tangent_impulses[t]);
+                    solver->tangent_impulses[t] = friction;
+                }
+                Store(velocities, *solver, a, b);
             }
         }
-    }
+    });
     for (uint32_t i = 0; i < _bodies.size(); i++) {
         bodies[i].velocity = velocities[i];
     }
@@ -1595,20 +1676,24 @@ void World::SolvePositions() {
         _solver_vectors[i] = bodies[i].position;
     }
     Vec3* positions = _solver_vectors.data();
-    for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
-        for (const SolverContact& solver : _solver_contacts) {
-            Vec3& a = positions[solver.body_a];
-            Vec3& b = positions[solver.body_b];
-            Unit depth = solver.target - (b - a).Dot(solver.normal);
-            Unit error = depth - POSITION_SLOP;
-            if (error <= ZERO) {
-                continue;
+    const uint8_t iterations = _def.solver_iterations;
+    ForEachIsland([&](SolverContact* first, SolverContact* end) {
+        for (uint8_t iteration = 0; iteration < iterations; iteration++) {
+            for (const SolverContact* solver = first; solver != end; ++solver) {
+                Vec3 a = positions[solver->body_a];
+                Vec3 b = positions[solver->body_b];
+                Unit depth = solver->target - (b - a).Dot(solver->normal);
+                Unit error = depth - POSITION_SLOP;
+                if (error <= ZERO) {
+                    continue;
+                }
+                Unit push = error * POSITION_CORRECTION * solver->mass;
+                a -= solver->normal * (push * solver->inverse_mass_a);
+                b += solver->normal * (push * solver->inverse_mass_b);
+                Store(positions, *solver, a, b);
             }
-            Unit push = error * POSITION_CORRECTION * solver.mass;
-            a -= solver.normal * (push * solver.inverse_mass_a);
-            b += solver.normal * (push * solver.inverse_mass_b);
         }
-    }
+    });
     for (uint32_t i = 0; i < _bodies.size(); i++) {
         bodies[i].position = positions[i];
         if (bodies[i].IsAwakeDynamic()) {
