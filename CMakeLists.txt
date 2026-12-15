@@ -12,7 +12,7 @@ add_library(GekkoPhysics STATIC
     src/gekko_algo.cpp
     src/gekko_physics.cpp
 )
-target_include_directories(GekkoPhysics PUBLIC include)
+target_include_directories(GekkoPhysics PUBLIC include thirdparty/fpm/include)
 
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
@@ -20,7 +20,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_algo_tests.cpp
         tests/gekko_physics_tests.cpp
     )
-    target_include_directories(GekkoPhysicsTests PRIVATE tests)
+    target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)
     add_test(NAME GekkoPhysicsTests COMMAND GekkoPhysicsTests)
 endif()

@@ -1,0 +1,6 @@
+[submodule "thirdparty/fpm"]
+	path = thirdparty/fpm
+	url = https://github.com/MikeLankamp/fpm
+[submodule "thirdparty/doctest"]
+	path = thirdparty/doctest
+	url = https://github.com/doctest/doctest
