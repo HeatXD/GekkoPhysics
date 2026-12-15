@@ -208,6 +208,30 @@ TEST_CASE("fixed point sqrt rounds to nearest over the whole positive range") {
     CHECK(GekkoMath::sqrt(Raw(1)).raw_value() == 256);
 }
 
+TEST_CASE("the fast sqrt matches fpm everywhere") {
+    Rng rng{14};
+    for (int i = 0; i < CASES * 5; ++i) {
+        int64_t raw = RandomRaw(rng, RandomBits(rng, 1, 63));
+        raw = raw < 0 ? -raw : raw;
+        CHECK(GekkoMath::sqrt(Raw(raw)) == fpm::sqrt(Raw(raw)));
+    }
+    for (int64_t raw = 0; raw < 70000; ++raw) {
+        CHECK(GekkoMath::sqrt(Raw(raw)) == fpm::sqrt(Raw(raw)));
+    }
+    for (int64_t root = 1; root < (int64_t{1} << 31); root = root * 3 + 1) {
+        for (int64_t offset = -2; offset <= 2; ++offset) {
+            const int64_t raw = ((root * root) >> FRACTION_BITS) + offset;
+            if (raw >= 0) {
+                CHECK(GekkoMath::sqrt(Raw(raw)) == fpm::sqrt(Raw(raw)));
+            }
+        }
+    }
+    const int64_t edge = int64_t{1} << 48;
+    for (int64_t raw = edge - 3; raw <= edge + 3; ++raw) {
+        CHECK(GekkoMath::sqrt(Raw(raw)) == fpm::sqrt(Raw(raw)));
+    }
+}
+
 TEST_CASE("fixed point products and quotients at the int64 edge stay exact") {
     Unit largest = std::numeric_limits<Unit>::max();
     Unit lowest = std::numeric_limits<Unit>::lowest();
