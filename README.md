@@ -45,6 +45,7 @@ target_link_libraries(MyGame PRIVATE GekkoPhysics)
 - [Characters and queries](docs/characters.md): `MoveAndSlide`, rays, casts and overlaps
 - [Examples](docs/examples.md): the example programs with screenshots
 - [Performance](docs/performance.md): benchmark numbers
+- [Architecture](docs/architecture.md): how a world is laid out and what a step does
 
 ![pile_3d](docs/images/pile_3d.png)
 
