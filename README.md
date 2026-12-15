@@ -1,6 +1,6 @@
 # GekkoPhysics
 
-Deterministic fixed-point physics for rollback games. The same inputs give the same result on every platform, and a world saves and loads as plain bytes.
+Deterministic fixed-point physics for rollback games, using 64-bit numbers with 16 fractional bits. The same inputs give the same result on every platform, and a world saves and loads as plain bytes.
 
 ## Building
 
@@ -26,6 +26,6 @@ GekkoPhysics is licensed under the [BSD-2-Clause license](LICENSE.md).
 
 | Library | License |
 | --- | --- |
-| [fpm](https://github.com/MikeLankamp/fpm) | MIT |
+| [fpm](https://github.com/MikeLankamp/fpm), patched at build time for 64-bit numbers on MSVC | MIT |
 | [doctest](https://github.com/doctest/doctest) (tests) | MIT |
 | [raylib](https://github.com/raysan5/raylib) and [raylib-cpp](https://github.com/RobLoach/raylib-cpp) (example) | zlib |

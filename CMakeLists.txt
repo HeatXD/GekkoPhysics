@@ -1,19 +1,21 @@
 cmake_minimum_required(VERSION 3.20)
 project(GekkoPhysics LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_EXTENSIONS ON)
 
 option(GEKKOPHYSICS_BUILD_TESTS "Build the tests" ${PROJECT_IS_TOP_LEVEL})
 option(GEKKOPHYSICS_BUILD_BENCHMARKS "Build the benchmark" ${PROJECT_IS_TOP_LEVEL})
 option(GEKKOPHYSICS_BUILD_EXAMPLES "Build the raylib test scene" OFF)
 
+include(cmake/PatchFpm.cmake)
+
 add_library(GekkoPhysics STATIC
     src/gekko_algo.cpp
     src/gekko_physics.cpp
 )
-target_include_directories(GekkoPhysics PUBLIC include thirdparty/fpm/include)
+target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
 
 if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()

@@ -42,7 +42,7 @@ struct Body {
     Identifier link_shape_groups = INVALID_ID;
 
     bool is_static = false;
-    uint8_t padding = 0;
+    uint8_t padding[5] = {};
 };
 
 struct Link {
@@ -60,7 +60,7 @@ struct ContactPair {
     Vec3 point;
     Unit depth;
     bool is_trigger = false;
-    uint8_t padding[3] = {};
+    uint8_t padding[7] = {};
 };
 
 class World {

@@ -3,8 +3,18 @@
 #include "fpm/fixed.hpp"
 #include "fpm/math.hpp"
 
+#if defined(_MSC_VER) && !defined(__clang__)
+#include <__msvc_int128.hpp>
+#endif
+
 namespace GekkoMath {
-using Unit = fpm::fixed_16_16;
+#if defined(_MSC_VER) && !defined(__clang__)
+using Wide = std::_Signed128;
+#else
+using Wide = __int128;
+#endif
+
+using Unit = fpm::fixed<int64_t, Wide, 16>;
 
 // VISUALIZATION ONLY
 struct Vec3F {

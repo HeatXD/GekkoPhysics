@@ -151,7 +151,7 @@ inline uint64_t HashBodies(Scene& scene) {
     uint64_t hash = 1469598103934665603ull;
     for (Identifier id : scene.bodies) {
         const Body& body = scene.world.GetBody(id);
-        int32_t values[6] = {body.position.x.raw_value(),
+        int64_t values[6] = {body.position.x.raw_value(),
                              body.position.y.raw_value(),
                              body.position.z.raw_value(),
                              body.velocity.x.raw_value(),
