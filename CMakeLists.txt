@@ -28,6 +28,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_determinism_tests.cpp
         tests/gekko_ds_tests.cpp
         tests/gekko_fixed_point_tests.cpp
+        tests/gekko_group_tests.cpp
         tests/gekko_save_tests.cpp
         tests/gekko_world_tests.cpp
         tests/gekko_query_tests.cpp
