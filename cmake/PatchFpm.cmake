@@ -17,7 +17,7 @@ endfunction()
 
 patch_fpm("std::is_signed<IntermediateType>::value == std::is_signed<BaseType>::value"
     "std::numeric_limits<IntermediateType>::is_signed == std::numeric_limits<BaseType>::is_signed")
-patch_fpm("val * FRACTION_MULT" "val * static_cast<T>(BaseType(1) << FractionBits)")
+patch_fpm("val * FRACTION_MULT" "val * (BaseType(1) << FractionBits)")
 patch_fpm("static_cast<T>(m_value) / FRACTION_MULT"
     "static_cast<T>(m_value) / static_cast<T>(BaseType(1) << FractionBits)")
 
