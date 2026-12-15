@@ -60,12 +60,22 @@ void Build(Scene& scene, SceneKind kind, int count) {
     Unit thick{1};
     Unit half_height = height / Unit{2};
 
-    AddWall(scene, Vec3(Unit{0}, Unit{0} - thick, Unit{0}), Vec3(half_width + thick, thick, half_depth + thick));
-    AddWall(scene, Vec3(Unit{0} - half_width - thick, half_height, Unit{0}), Vec3(thick, height, half_depth + thick));
-    AddWall(scene, Vec3(half_width + thick, half_height, Unit{0}), Vec3(thick, height, half_depth + thick));
+    AddWall(scene,
+            Vec3(Unit{0}, Unit{0} - thick, Unit{0}),
+            Vec3(half_width + thick, thick, half_depth + thick));
+    AddWall(scene,
+            Vec3(Unit{0} - half_width - thick, half_height, Unit{0}),
+            Vec3(thick, height, half_depth + thick));
+    AddWall(scene,
+            Vec3(half_width + thick, half_height, Unit{0}),
+            Vec3(thick, height, half_depth + thick));
     if (!flat) {
-        AddWall(scene, Vec3(Unit{0}, half_height, Unit{0} - half_depth - thick), Vec3(half_width + thick, height, thick));
-        AddWall(scene, Vec3(Unit{0}, half_height, half_depth + thick), Vec3(half_width + thick, height, thick));
+        AddWall(scene,
+                Vec3(Unit{0}, half_height, Unit{0} - half_depth - thick),
+                Vec3(half_width + thick, height, thick));
+        AddWall(scene,
+                Vec3(Unit{0}, half_height, half_depth + thick),
+                Vec3(half_width + thick, height, thick));
     }
 
     Rng rng{12345u + uint32_t(kind) * 77u + uint32_t(count)};
@@ -78,7 +88,9 @@ void Build(Scene& scene, SceneKind kind, int count) {
 
         Identifier body_id = scene.world.CreateBody();
         Body& body = scene.world.GetBody(body_id);
-        body.position = Vec3(start + Unit{x * spacing}, Unit{2 + y * spacing}, flat ? Unit{0} : start + Unit{z * spacing});
+        body.position = Vec3(start + Unit{x * spacing},
+                             Unit{2 + y * spacing},
+                             flat ? Unit{0} : start + Unit{z * spacing});
         Unit velocity_x = Fraction(rng.Range(-50, 50), 10);
         Unit velocity_y = Fraction(rng.Range(-50, 50), 10);
         Unit velocity_z = flat ? Unit{0} : Fraction(rng.Range(-50, 50), 10);
@@ -93,9 +105,13 @@ void Build(Scene& scene, SceneKind kind, int count) {
         } else if (kind == SceneKind::Boxes2D) {
             scene.world.AddOBB(group, Vec3(), Vec3(half, half, half));
         } else if (i % 3 == 1) {
-            scene.world.AddOBB(group, Vec3(), Vec3(half, half, half), Mat3::RotateY(rng.Range(0, 89)));
+            scene.world.AddOBB(
+                group, Vec3(), Vec3(half, half, half), Mat3::RotateY(rng.Range(0, 89)));
         } else {
-            scene.world.AddCapsule(group, Vec3(Unit{0}, Fraction(-1, 2), Unit{0}), Vec3(Unit{0}, half, Unit{0}), Fraction(2, 5));
+            scene.world.AddCapsule(group,
+                                   Vec3(Unit{0}, Fraction(-1, 2), Unit{0}),
+                                   Vec3(Unit{0}, half, Unit{0}),
+                                   Fraction(2, 5));
         }
         scene.bodies.push_back(body_id);
     }
@@ -134,8 +150,12 @@ uint64_t HashBodies(Scene& scene) {
     uint64_t hash = 1469598103934665603ull;
     for (Identifier id : scene.bodies) {
         const Body& body = scene.world.GetBody(id);
-        int32_t values[6] = {body.position.x.raw_value(), body.position.y.raw_value(), body.position.z.raw_value(),
-                             body.velocity.x.raw_value(), body.velocity.y.raw_value(), body.velocity.z.raw_value()};
+        int32_t values[6] = {body.position.x.raw_value(),
+                             body.position.y.raw_value(),
+                             body.position.z.raw_value(),
+                             body.velocity.x.raw_value(),
+                             body.velocity.y.raw_value(),
+                             body.velocity.z.raw_value()};
         HashBytes(hash, values, sizeof(values));
     }
     return hash;

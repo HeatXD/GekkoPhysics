@@ -1,15 +1,14 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 #include "doctest/doctest.h"
+#include "gekko_debug_draw.h"
+#include "gekko_ds.h"
+#include "gekko_math.h"
+#include "gekko_physics.h"
 
 #include <chrono>
+#include <cmath>
 #include <sstream>
 #include <vector>
-#include <cmath>
-
-#include "gekko_math.h"
-#include "gekko_ds.h"
-#include "gekko_physics.h"
-#include "gekko_debug_draw.h"
 
 using namespace GekkoMath;
 using namespace GekkoDS;
@@ -150,7 +149,7 @@ TEST_SUITE("Vec") {
 
     TEST_CASE("push_back_range from raw pointer") {
         Vec<int> v;
-        int data[] = { 10, 20, 30 };
+        int data[] = {10, 20, 30};
         v.push_back_range(data, 3);
         CHECK(v.size() == 3);
         CHECK(v[0] == 10);
@@ -184,12 +183,14 @@ TEST_SUITE("Vec") {
 
     TEST_CASE("push_back after clear reuses capacity") {
         Vec<int> v;
-        for (int i = 0; i < 20; i++) v.push_back(i);
+        for (int i = 0; i < 20; i++)
+            v.push_back(i);
         uint32_t cap = v.capacity();
         v.clear();
         CHECK(v.capacity() == cap);
 
-        for (int i = 100; i < 110; i++) v.push_back(i);
+        for (int i = 100; i < 110; i++)
+            v.push_back(i);
         CHECK(v.size() == 10);
         CHECK(v[0] == 100);
         CHECK(v[9] == 109);
@@ -231,7 +232,7 @@ TEST_SUITE("MemStream") {
         stream.rewind();
 
         uint32_t out_size = 0;
-        stream.read_chunk(out_size); // consume the one chunk
+        stream.read_chunk(out_size);             // consume the one chunk
         auto data = stream.read_chunk(out_size); // nothing left
         CHECK(data == nullptr);
     }
@@ -670,11 +671,9 @@ TEST_SUITE("Mat3") {
 
     TEST_CASE("matrix-vector multiply") {
         // 90-degree rotation around X axis: y->z, z->-y
-        Mat3 rotX(
-            Vec3(Unit{1}, Unit{0}, Unit{0}),
-            Vec3(Unit{0}, Unit{0}, Unit{1}),
-            Vec3(Unit{0}, Unit{-1}, Unit{0})
-        );
+        Mat3 rotX(Vec3(Unit{1}, Unit{0}, Unit{0}),
+                  Vec3(Unit{0}, Unit{0}, Unit{1}),
+                  Vec3(Unit{0}, Unit{-1}, Unit{0}));
         Vec3 v(Unit{0}, Unit{1}, Unit{0});
         Vec3 result = rotX * v;
         CHECK(result.x == Unit{0});
@@ -963,7 +962,8 @@ TEST_SUITE("World") {
         int added = 0;
         for (int i = 0; i < Link::NUM_LINKS; i++) {
             auto s = world.AddShape(group_a, Shape::Sphere);
-            if (s != INVALID_ID) added++;
+            if (s != INVALID_ID)
+                added++;
         }
         // we already had 1 shape, so only 7 more should fit
         CHECK(added == 7);
@@ -1215,14 +1215,17 @@ TEST_SUITE("Collision Pipeline") {
 
         auto g1 = world.AddShapeGroup(b1);
         auto g2 = world.AddShapeGroup(b2);
-        world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
-        world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
+        world.GetShapeGroup(g1).layer = 1;
+        world.GetShapeGroup(g1).mask = 1;
+        world.GetShapeGroup(g2).layer = 1;
+        world.GetShapeGroup(g2).mask = 1;
 
         // Local offset of 1 unit along X for each
         world.AddSphere(g1, Vec3(Unit{1}, Unit{0}, Unit{0}), Unit{1});
         world.AddSphere(g2, Vec3(Unit{-1}, Unit{0}, Unit{0}), Unit{1});
 
-        // World positions: sphere1 at (1,0,0), sphere2 at (4,0,0). Distance=3, sum_r=2 => no contact
+        // World positions: sphere1 at (1,0,0), sphere2 at (4,0,0). Distance=3, sum_r=2 => no
+        // contact
         world.Update();
         CHECK(world.GetContacts().size() == 0);
 
@@ -1247,8 +1250,10 @@ TEST_SUITE("Collision Pipeline") {
 
         auto g1 = world.AddShapeGroup(b1);
         auto g2 = world.AddShapeGroup(b2);
-        world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
-        world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
+        world.GetShapeGroup(g1).layer = 1;
+        world.GetShapeGroup(g1).mask = 1;
+        world.GetShapeGroup(g2).layer = 1;
+        world.GetShapeGroup(g2).mask = 1;
 
         // Sphere 1 at local (2,0,0), after 90Z rotation -> world (0,2,0)
         world.AddSphere(g1, Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
@@ -1272,8 +1277,10 @@ TEST_SUITE("Collision Pipeline") {
 
         auto g1 = world.AddShapeGroup(b1);
         auto g2 = world.AddShapeGroup(b2);
-        world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
-        world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
+        world.GetShapeGroup(g1).layer = 1;
+        world.GetShapeGroup(g1).mask = 1;
+        world.GetShapeGroup(g2).layer = 1;
+        world.GetShapeGroup(g2).mask = 1;
 
         world.AddSphere(g1, Vec3(), Unit{2});
         world.AddOBB(g2, Vec3(), Vec3(Unit{3}, Unit{1}, Unit{1}));
@@ -1327,11 +1334,8 @@ TEST_SUITE("Integration") {
         auto& contacts = world.GetContacts();
 
         std::ostringstream log;
-        log << "bodies=" << N
-            << " iterations=" << M
-            << " total_us=" << ms
-            << " per_iter_us=" << (ms / M)
-            << " contacts=" << contacts.size();
+        log << "bodies=" << N << " iterations=" << M << " total_us=" << ms
+            << " per_iter_us=" << (ms / M) << " contacts=" << contacts.size();
         MESSAGE(log.str());
 
         CHECK(contacts.size() > 0);
@@ -1361,7 +1365,8 @@ TEST_SUITE("Integration") {
         auto gc = world.AddShapeGroup(bc);
         world.GetShapeGroup(gc).layer = 1;
         world.GetShapeGroup(gc).mask = 1;
-        world.AddCapsule(gc, Vec3(Unit{-2}, Unit{0}, Unit{0}), Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
+        world.AddCapsule(
+            gc, Vec3(Unit{-2}, Unit{0}, Unit{0}), Vec3(Unit{2}, Unit{0}, Unit{0}), Unit{1});
 
         world.Update();
         uint32_t contacts_before = world.GetContacts().size();
@@ -1381,13 +1386,13 @@ TEST_SUITE("Integration") {
         world2.Load(stream);
         auto load_end = std::chrono::high_resolution_clock::now();
 
-        auto save_us = std::chrono::duration_cast<std::chrono::microseconds>(save_end - save_start).count();
-        auto load_us = std::chrono::duration_cast<std::chrono::microseconds>(load_end - load_start).count();
+        auto save_us =
+            std::chrono::duration_cast<std::chrono::microseconds>(save_end - save_start).count();
+        auto load_us =
+            std::chrono::duration_cast<std::chrono::microseconds>(load_end - load_start).count();
 
         std::ostringstream log;
-        log << "save_bytes=" << save_size
-            << " save_us=" << save_us
-            << " load_us=" << load_us
+        log << "save_bytes=" << save_size << " save_us=" << save_us << " load_us=" << load_us
             << " contacts_before=" << contacts_before;
         MESSAGE(log.str());
 
@@ -1417,9 +1422,15 @@ TEST_SUITE("Integration") {
             // Alternate shape types
             Shape::Type type;
             switch (i % 3) {
-            case 0: type = Shape::Sphere; break;
-            case 1: type = Shape::OBB; break;
-            default: type = Shape::Capsule; break;
+            case 0:
+                type = Shape::Sphere;
+                break;
+            case 1:
+                type = Shape::OBB;
+                break;
+            default:
+                type = Shape::Capsule;
+                break;
             }
 
             switch (type) {
@@ -1430,9 +1441,13 @@ TEST_SUITE("Integration") {
                 world.AddOBB(gid, Vec3(), Vec3(Unit{1}, Unit{1}, Unit{1}));
                 break;
             case Shape::Capsule:
-                world.AddCapsule(gid, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1});
+                world.AddCapsule(gid,
+                                 Vec3(Unit{0}, Unit{-1}, Unit{0}),
+                                 Vec3(Unit{0}, Unit{1}, Unit{0}),
+                                 Unit{1});
                 break;
-            default: break;
+            default:
+                break;
             }
         }
 
@@ -1453,14 +1468,14 @@ TEST_SUITE("Integration") {
         MemStream stream2;
         world2.Save(stream2);
 
-        auto save_us = std::chrono::duration_cast<std::chrono::microseconds>(save_end - save_start).count();
-        auto load_us = std::chrono::duration_cast<std::chrono::microseconds>(load_end - load_start).count();
+        auto save_us =
+            std::chrono::duration_cast<std::chrono::microseconds>(save_end - save_start).count();
+        auto load_us =
+            std::chrono::duration_cast<std::chrono::microseconds>(load_end - load_start).count();
 
         std::ostringstream log;
-        log << "bodies=" << BODY_COUNT
-            << " save1_bytes=" << stream1.size()
-            << " save2_bytes=" << stream2.size()
-            << " save_us=" << save_us
+        log << "bodies=" << BODY_COUNT << " save1_bytes=" << stream1.size()
+            << " save2_bytes=" << stream2.size() << " save_us=" << save_us
             << " load_us=" << load_us;
         MESSAGE(log.str());
 
@@ -1484,7 +1499,7 @@ struct DrawCall {
 };
 
 class MockDebugDraw : public DebugDraw {
-public:
+  public:
     std::vector<DrawCall> calls;
 
     void DrawSphere(const Vec3F& center, float radius) override {
@@ -1555,7 +1570,8 @@ public:
     int CountByType(DrawCall::Type t) const {
         int count = 0;
         for (const auto& c : calls) {
-            if (c.type == t) count++;
+            if (c.type == t)
+                count++;
         }
         return count;
     }
@@ -1621,7 +1637,8 @@ TEST_SUITE("DebugDraw") {
         auto g = world.AddShapeGroup(b);
         world.GetShapeGroup(g).layer = 1;
         world.GetShapeGroup(g).mask = 1;
-        world.AddCapsule(g, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1});
+        world.AddCapsule(
+            g, Vec3(Unit{0}, Unit{-1}, Unit{0}), Vec3(Unit{0}, Unit{1}, Unit{0}), Unit{1});
 
         world.DrawDebug();
         CHECK(dd.CountByType(DrawCall::CAPSULE) == 1);
@@ -1697,8 +1714,10 @@ TEST_SUITE("DebugDraw") {
 
         auto g1 = world.AddShapeGroup(b1);
         auto g2 = world.AddShapeGroup(b2);
-        world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
-        world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
+        world.GetShapeGroup(g1).layer = 1;
+        world.GetShapeGroup(g1).mask = 1;
+        world.GetShapeGroup(g2).layer = 1;
+        world.GetShapeGroup(g2).mask = 1;
 
         world.AddSphere(g1, Vec3(), Unit{2});
         world.AddSphere(g2, Vec3(), Unit{2});
@@ -1735,8 +1754,10 @@ TEST_SUITE("DebugDraw") {
 
         auto g1 = world.AddShapeGroup(b1);
         auto g2 = world.AddShapeGroup(b2);
-        world.GetShapeGroup(g1).layer = 1; world.GetShapeGroup(g1).mask = 1;
-        world.GetShapeGroup(g2).layer = 1; world.GetShapeGroup(g2).mask = 1;
+        world.GetShapeGroup(g1).layer = 1;
+        world.GetShapeGroup(g1).mask = 1;
+        world.GetShapeGroup(g2).layer = 1;
+        world.GetShapeGroup(g2).mask = 1;
 
         world.AddSphere(g1, Vec3(), Unit{2});
         world.AddSphere(g2, Vec3(), Unit{2});
@@ -1800,7 +1821,7 @@ TEST_SUITE("DebugDraw") {
 
 TEST_SUITE("Collision Resolution") {
     // Helper: set up layer/mask for a group
-    static void SetLayerMask(World& world, Identifier group_id) {
+    static void SetLayerMask(World & world, Identifier group_id) {
         world.GetShapeGroup(group_id).layer = 1;
         world.GetShapeGroup(group_id).mask = 1;
     }
@@ -2022,7 +2043,8 @@ TEST_SUITE("Collision Resolution") {
         world.GetBody(b_cap).acceleration = gravity;
         auto g_cap = world.AddShapeGroup(b_cap);
         SetLayerMask(world, g_cap);
-        world.AddCapsule(g_cap, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1});
+        world.AddCapsule(
+            g_cap, Vec3(Unit{-1}, Unit{-1}, Unit{0}), Vec3(Unit{1}, Unit{1}, Unit{0}), Unit{1});
 
         // Record start position
         Vec3 start_pos = world.GetBody(b_cap).position;
