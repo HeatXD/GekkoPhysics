@@ -167,6 +167,26 @@ struct RayHit {
     Unit fraction{0};
 };
 
+// Moves a character like Godot's CharacterBody move_and_slide.
+struct MoveDef {
+    Vec3 up = Vec3(Unit{0}, Unit{1}, Unit{0});
+    // Surfaces steeper than this many degrees from up are walls.
+    int floor_max_angle = 45;
+    uint8_t max_slides = 4;
+    Unit margin = Unit{1} / Unit{128};
+    // Keeps a character that walks off a step or down a slope on the floor; 0 turns it off.
+    Unit snap_length = Unit{1} / Unit{10};
+};
+
+struct MoveResult {
+    Vec3 velocity;
+    Vec3 floor_normal;
+    uint32_t collisions = 0;
+    bool on_floor = false;
+    bool on_wall = false;
+    bool on_ceiling = false;
+};
+
 class World {
   public:
     explicit World(const WorldDef& def = WorldDef());
@@ -219,6 +239,9 @@ class World {
                           Vec<ShapeId>& results,
                           const QueryFilter& filter = {}) const;
     // Sweeps a shape from `from` to `to`; the fraction is where it first touches something.
+    // Moves the body by velocity for one tick, sliding along what it hits, and returns the velocity
+    // left after sliding. Meant for kinematic bodies whose own velocity stays zero.
+    MoveResult MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& def = {});
     bool ShapeCast(const ShapeDef& shape,
                    const Mat3& rotation,
                    const Vec3& from,
@@ -289,6 +312,16 @@ class World {
     WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;
     WorldShape
     MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rotation) const;
+    bool CastWorldShape(const WorldShape& query,
+                        const Vec3& delta,
+                        RayHit& hit,
+                        const QueryFilter& filter) const;
+    bool CastBody(BodyId id,
+                  const Vec3& position,
+                  const Vec3& motion,
+                  RayHit& hit,
+                  const QueryFilter& filter) const;
+    Vec3 Depenetrate(BodyId id, Vec3 position, Unit margin, const QueryFilter& filter) const;
     template <typename Accept, typename Visit>
     void VisitShapes(const AABB& bounds,
                      const QueryFilter& filter,
