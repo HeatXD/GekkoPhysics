@@ -40,11 +40,16 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_character_tests.cpp
         tests/gekko_determinism_tests.cpp
         tests/gekko_ds_tests.cpp
+        tests/gekko_dynamics_tests.cpp
+        tests/gekko_event_tests.cpp
         tests/gekko_fixed_point_tests.cpp
         tests/gekko_group_tests.cpp
-        tests/gekko_save_tests.cpp
-        tests/gekko_world_tests.cpp
+        tests/gekko_limit_tests.cpp
         tests/gekko_query_tests.cpp
+        tests/gekko_save_tests.cpp
+        tests/gekko_sleep_tests.cpp
+        tests/gekko_world_save_tests.cpp
+        tests/gekko_world_tests.cpp
     )
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)
