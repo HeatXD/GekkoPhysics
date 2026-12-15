@@ -218,6 +218,9 @@ class World {
     bool IsValidShape(ShapeId id) const;
     Shape& GetShape(ShapeId id);
     const Shape& GetShape(ShapeId id) const;
+    // Wakes what the shape touches. Pairs that stop passing the filter or change between solid
+    // and trigger end in the next step.
+    void SetShapeFilter(ShapeId id, uint32_t layer, uint32_t mask, bool is_trigger);
 
     void Step();
 
@@ -352,6 +355,7 @@ class World {
     void SolvePositions();
     void UpdateSleep();
     void WakeTouching(BodyId id);
+    void WakeOverlapping(ShapeId id);
     template <typename Match> void DropContacts(Match match);
     static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
     static AABB ComputeAABB(const WorldShape& shape);

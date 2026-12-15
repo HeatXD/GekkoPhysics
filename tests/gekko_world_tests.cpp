@@ -66,6 +66,25 @@ void Run(World& world, int ticks) {
     }
 }
 
+struct RestingCrate {
+    World world = MakeWorld();
+    ShapeId floor_shape = INVALID_ID;
+    BodyId crate = INVALID_ID;
+    ShapeId crate_shape = INVALID_ID;
+
+    RestingCrate() {
+        floor_shape = world.GetBody(AddFloor(world)).first_shape;
+        crate = AddBody(world, BodyType::Dynamic, V(Unit{0}, HALF), Cube());
+        crate_shape = world.GetBody(crate).first_shape;
+        Run(world, 120);
+    }
+
+    void SetMask(ShapeId id, uint32_t mask) {
+        const Shape& shape = world.GetShape(id);
+        world.SetShapeFilter(id, shape.layer, mask, shape.is_trigger);
+    }
+};
+
 std::vector<ShapeId> ShapesOf(const World& world, BodyId body) {
     std::vector<ShapeId> shapes;
     for (ShapeId id = world.GetBody(body).first_shape; id != INVALID_ID;
@@ -871,6 +890,79 @@ TEST_SUITE("World layers") {
         CHECK_FALSE(Touches(1, 4, 2, 8));
         CHECK_FALSE(Touches(1, 0, 2, 0));
         CHECK_FALSE(Touches(0, ALL_LAYERS, 0, ALL_LAYERS));
+    }
+
+    TEST_CASE("changing layers and masks ends contacts and wakes the bodies") {
+        RestingCrate scene;
+        REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
+
+        scene.world.SetShapeFilter(scene.crate_shape, 2, 2, false);
+        scene.SetMask(scene.floor_shape, 1);
+        CHECK(scene.world.GetShape(scene.crate_shape).layer == 2);
+        CHECK(scene.world.GetShape(scene.crate_shape).mask == 2);
+        CHECK(scene.world.GetShape(scene.floor_shape).mask == 1);
+        CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
+
+        scene.world.Step();
+        CHECK(scene.world.GetContactBegins().size() == 0);
+        REQUIRE(scene.world.GetContactEnds().size() == 1);
+        CHECK_FALSE(scene.world.GetContactEnds()[0].is_trigger);
+        CHECK(scene.world.GetContacts().size() == 0);
+
+        Unit before = scene.world.GetBody(scene.crate).position.y;
+        for (int tick = 0; tick < 10; tick++) {
+            scene.world.Step();
+            CHECK(scene.world.GetContactBegins().size() == 0);
+            CHECK(scene.world.GetContactEnds().size() == 0);
+        }
+        CHECK(scene.world.GetBody(scene.crate).position.y < before);
+    }
+
+    TEST_CASE("turning a shape into a trigger restarts its contacts as triggers") {
+        RestingCrate scene;
+        REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
+
+        scene.world.SetShapeFilter(scene.crate_shape, 1, ALL_LAYERS, true);
+        CHECK(scene.world.GetShape(scene.crate_shape).is_trigger);
+        CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
+
+        scene.world.Step();
+        REQUIRE(scene.world.GetContactEnds().size() == 1);
+        REQUIRE(scene.world.GetContactBegins().size() == 1);
+        CHECK_FALSE(scene.world.GetContactEnds()[0].is_trigger);
+        CHECK(scene.world.GetContactBegins()[0].is_trigger);
+
+        Unit before = scene.world.GetBody(scene.crate).position.y;
+        Run(scene.world, 10);
+        CHECK(scene.world.GetBody(scene.crate).position.y < before);
+    }
+
+    TEST_CASE("widening a static mask wakes the body resting on it") {
+        RestingCrate scene;
+        scene.SetMask(scene.crate_shape, 0);
+        scene.SetMask(scene.floor_shape, 0);
+        Run(scene.world, 120);
+        REQUIRE(scene.world.GetBody(scene.crate).position.y < Unit{-1});
+
+        scene.world.GetBody(scene.crate).position = V(Unit{0}, Unit{-1});
+        scene.world.GetBody(scene.crate).velocity = Vec3();
+        scene.world.SetGravity(Vec3());
+        Run(scene.world, 120);
+        REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
+
+        scene.SetMask(scene.floor_shape, ALL_LAYERS);
+        CHECK_FALSE(scene.world.GetBody(scene.crate).IsSleeping());
+        scene.world.Step();
+        REQUIRE(scene.world.GetContactBegins().size() == 1);
+        CHECK_FALSE(scene.world.GetContactBegins()[0].is_trigger);
+    }
+
+    TEST_CASE("setting an unchanged filter keeps the body asleep") {
+        RestingCrate scene;
+        REQUIRE(scene.world.GetBody(scene.crate).IsSleeping());
+        scene.SetMask(scene.crate_shape, ALL_LAYERS);
+        CHECK(scene.world.GetBody(scene.crate).IsSleeping());
+        scene.world.SetShapeFilter(INVALID_ID, 2, 2, true);
     }
 }
 
