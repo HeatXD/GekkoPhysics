@@ -664,6 +664,11 @@ template <typename Q, typename T> class SparseSet {
         return _dense.begin() + size();
     }
 
+    // Returns the dense index of a valid id.
+    uint32_t dense_index(Q id) const {
+        return uint32_t(_sparse[id]);
+    }
+
     // Returns the entity ID for a given dense index.
     Q entity_id(uint32_t dense_index) const {
         return _entities[dense_index];
