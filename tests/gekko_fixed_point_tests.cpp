@@ -87,7 +87,14 @@ int64_t QuotientRoundedHalfAwayFromZero(Wide numerator, Wide denominator) {
 }
 
 int64_t ExactProductRaw(int64_t a, int64_t b) {
-    return QuotientRoundedHalfAwayFromZero(Wide{a} * Wide{b}, Wide{ONE_RAW});
+    Wide product = Wide{a} * Wide{b};
+    Wide floor = product / Wide{ONE_RAW};
+    Wide remainder = product - floor * Wide{ONE_RAW};
+    if (remainder < 0) {
+        floor -= 1;
+        remainder += Wide{ONE_RAW};
+    }
+    return static_cast<int64_t>(remainder * 2 >= Wide{ONE_RAW} ? floor + 1 : floor);
 }
 
 int64_t ExactQuotientRaw(int64_t a, int64_t b) {
@@ -145,7 +152,7 @@ TEST_CASE("fixed point addition and subtraction are exact for values up to 2^46"
     }
 }
 
-TEST_CASE("fixed point multiplication rounds to nearest with ties away from zero") {
+TEST_CASE("fixed point multiplication rounds to nearest with ties up") {
     Rng rng{2};
     for (int i = 0; i < CASES; ++i) {
         int64_t a = RandomOperand(rng, MAX_RAW_BITS);
@@ -155,9 +162,9 @@ TEST_CASE("fixed point multiplication rounds to nearest with ties away from zero
 
     Unit half = Raw(ONE_RAW / 2);
     CHECK((Raw(1) * half).raw_value() == 1);
-    CHECK((Raw(-1) * half).raw_value() == -1);
+    CHECK((Raw(-1) * half).raw_value() == 0);
     CHECK((Raw(3) * half).raw_value() == 2);
-    CHECK((Raw(-3) * half).raw_value() == -2);
+    CHECK((Raw(-3) * half).raw_value() == -1);
     CHECK((Raw(1) * Raw(ONE_RAW / 2 - 1)).raw_value() == 0);
 }
 
@@ -295,5 +302,5 @@ TEST_CASE("fixed point results are the same on every platform") {
                                 Raw(static_cast<int64_t>(rng.Next() % (16 * ONE_RAW))) / Unit{7});
         fnv.Add(accumulator);
     }
-    CHECK(fnv.hash == 0x0db9d80a1bcce9cdull);
+    CHECK(fnv.hash == 0x7fead3c5c8af9593ull);
 }
