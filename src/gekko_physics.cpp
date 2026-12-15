@@ -1,6 +1,5 @@
-#include "gekko_physics.h"
-
 #include "gekko_algo.h"
+#include "gekkophysics.h"
 
 #include <algorithm>
 

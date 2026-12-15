@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gekko_physics.h"
+#include "gekkophysics.h"
 #include "raylib.h"
 #include "raylib_debug_draw.h"
 

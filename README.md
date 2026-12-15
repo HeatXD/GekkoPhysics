@@ -23,7 +23,7 @@ target_link_libraries(MyGame PRIVATE GekkoPhysics)
 ## Usage
 
 ```cpp
-#include "gekko_physics.h"
+#include "gekkophysics.h"
 
 using namespace GekkoPhysics;
 

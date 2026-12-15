@@ -1,4 +1,4 @@
-#include "gekko_physics.h"
+#include "gekkophysics.h"
 
 #include <cstdio>
 
