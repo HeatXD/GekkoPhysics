@@ -9,6 +9,13 @@
 #include <cstdlib>
 
 namespace Examples {
+namespace {
+
+constexpr int HUD_FONT_SIZE = 20;
+constexpr int HUD_LINE_HEIGHT = 28;
+constexpr int HUD_PADDING = 12;
+
+} // namespace
 
 App::App(int argc, char** argv, const char* title) : _args(argv + 1, argv + argc) {
     _screenshot = Option("--screenshot", "");
@@ -90,11 +97,17 @@ void App::DrawHud(const std::vector<std::string>& lines) {
 
     int width = 0;
     for (const std::string& line : all) {
-        width = std::max(width, MeasureText(line.c_str(), 18));
+        width = std::max(width, MeasureText(line.c_str(), HUD_FONT_SIZE));
     }
-    DrawRectangle(6, 6, width + 16, int(all.size()) * 22 + 10, Fade(BLACK, 0.6f));
+    int height =
+        int(all.size()) * HUD_LINE_HEIGHT + HUD_PADDING * 2 - HUD_LINE_HEIGHT + HUD_FONT_SIZE;
+    DrawRectangle(8, 8, width + HUD_PADDING * 2, height, Fade(BLACK, 0.75f));
     for (size_t i = 0; i < all.size(); i++) {
-        DrawText(all[i].c_str(), 14, 12 + int(i) * 22, 18, i == 0 ? YELLOW : RAYWHITE);
+        DrawText(all[i].c_str(),
+                 8 + HUD_PADDING,
+                 8 + HUD_PADDING + int(i) * HUD_LINE_HEIGHT,
+                 HUD_FONT_SIZE,
+                 i == 0 ? GOLD : WHITE);
     }
 }
 
