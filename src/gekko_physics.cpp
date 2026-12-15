@@ -254,6 +254,10 @@ Shape MakeShape(const ShapeDef& def) {
     return shape;
 }
 
+bool LayersMatch(const Shape& a, const Shape& b) {
+    return (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
+}
+
 bool Anywhere(const Vec3&, Unit) {
     return true;
 }
@@ -453,6 +457,41 @@ Shape& World::GetShape(ShapeId id) {
 
 const Shape& World::GetShape(ShapeId id) const {
     return _shapes.get(id);
+}
+
+void World::SetShapeFilter(ShapeId id, uint32_t layer, uint32_t mask, bool is_trigger) {
+    if (!_shapes.contains(id)) {
+        return;
+    }
+    Shape& shape = _shapes.get(id);
+    if (shape.layer == layer && shape.mask == mask && shape.is_trigger == is_trigger) {
+        return;
+    }
+    shape.layer = layer;
+    shape.mask = mask;
+    shape.is_trigger = is_trigger;
+    WakeTouching(shape.body);
+    WakeOverlapping(id);
+    DropContacts([this, id](const Contact& contact) {
+        if (contact.shape_a != id && contact.shape_b != id) {
+            return false;
+        }
+        const Shape& changed = _shapes.get(id);
+        const Shape& other = _shapes.get(contact.shape_a == id ? contact.shape_b : contact.shape_a);
+        return !LayersMatch(changed, other) ||
+               contact.is_trigger != (changed.is_trigger || other.is_trigger);
+    });
+}
+
+void World::WakeOverlapping(ShapeId id) {
+    const Shape& shape = _shapes.get(id);
+    QueryFilter filter;
+    filter.include_triggers = true;
+    filter.exclude_body = shape.body;
+    AABB bounds = ComputeAABB(MakeWorldShape(shape, _bodies.get(shape.body)));
+    VisitShapes(bounds, filter, Anywhere, [this](const WorldShape&, const Shape& other) {
+        WakeBody(other.body);
+    });
 }
 
 const Vec<Contact>& World::GetContacts() const {

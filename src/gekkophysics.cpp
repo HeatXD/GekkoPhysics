@@ -462,6 +462,39 @@ int gekko_shape_body(GekkoWorld* world, int shape) {
     return world->world.IsValidShape(shape) ? world->world.GetShape(shape).body : GEKKO_INVALID;
 }
 
+unsigned int gekko_shape_layer(GekkoWorld* world, int shape) {
+    return world->world.IsValidShape(shape) ? world->world.GetShape(shape).layer : 0;
+}
+
+unsigned int gekko_shape_mask(GekkoWorld* world, int shape) {
+    return world->world.IsValidShape(shape) ? world->world.GetShape(shape).mask : 0;
+}
+
+bool gekko_shape_trigger(GekkoWorld* world, int shape) {
+    return world->world.IsValidShape(shape) && world->world.GetShape(shape).is_trigger;
+}
+
+void gekko_shape_set_layer(GekkoWorld* world, int shape, unsigned int layer) {
+    if (world->world.IsValidShape(shape)) {
+        const Shape& current = world->world.GetShape(shape);
+        world->world.SetShapeFilter(shape, layer, current.mask, current.is_trigger);
+    }
+}
+
+void gekko_shape_set_mask(GekkoWorld* world, int shape, unsigned int mask) {
+    if (world->world.IsValidShape(shape)) {
+        const Shape& current = world->world.GetShape(shape);
+        world->world.SetShapeFilter(shape, current.layer, mask, current.is_trigger);
+    }
+}
+
+void gekko_shape_set_trigger(GekkoWorld* world, int shape, bool trigger) {
+    if (world->world.IsValidShape(shape)) {
+        const Shape& current = world->world.GetShape(shape);
+        world->world.SetShapeFilter(shape, current.layer, current.mask, trigger);
+    }
+}
+
 bool gekko_query_ray(GekkoWorld* world,
                      GekkoVec3 from,
                      GekkoVec3 to,

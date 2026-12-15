@@ -295,6 +295,15 @@ GEKKOPHYSICS_API int gekko_shape_add(GekkoWorld* world, int body, const GekkoSha
 GEKKOPHYSICS_API bool gekko_shape_remove(GekkoWorld* world, int shape);
 
 GEKKOPHYSICS_API int gekko_shape_body(GekkoWorld* world, int shape);
+GEKKOPHYSICS_API unsigned int gekko_shape_layer(GekkoWorld* world, int shape);
+GEKKOPHYSICS_API unsigned int gekko_shape_mask(GekkoWorld* world, int shape);
+GEKKOPHYSICS_API bool gekko_shape_trigger(GekkoWorld* world, int shape);
+
+// changing the filter wakes what the shape touches. pairs that stop passing it, or turn between
+// solid and trigger, end in the next step.
+GEKKOPHYSICS_API void gekko_shape_set_layer(GekkoWorld* world, int shape, unsigned int layer);
+GEKKOPHYSICS_API void gekko_shape_set_mask(GekkoWorld* world, int shape, unsigned int mask);
+GEKKOPHYSICS_API void gekko_shape_set_trigger(GekkoWorld* world, int shape, bool trigger);
 
 // the first shape the segment from -> to hits.
 GEKKOPHYSICS_API bool gekko_query_ray(GekkoWorld* world,

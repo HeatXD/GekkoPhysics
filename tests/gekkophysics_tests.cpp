@@ -25,6 +25,42 @@ GekkoWorld* MakeScene() {
     }
     return world;
 }
+struct Resting {
+    GekkoWorld* world = nullptr;
+    int floor_shape = GEKKO_INVALID;
+    int crate = GEKKO_INVALID;
+    int crate_shape = GEKKO_INVALID;
+};
+
+Resting MakeRestingCrate() {
+    Resting scene;
+    GekkoWorldConfig config = gekko_world_config(GekkoWorld3D);
+    gekko_world_create(&scene.world, &config);
+    GekkoBodyConfig ground = gekko_body_config(GekkoStaticBody, gekko_vec3(0, -GEKKO_FIXED_ONE, 0));
+    GekkoShapeConfig floor_box =
+        gekko_box(gekko_vec3(GEKKO_FIXED(10), GEKKO_FIXED_ONE, GEKKO_FIXED(10)));
+    scene.floor_shape =
+        gekko_shape_add(scene.world, gekko_body_create(scene.world, &ground), &floor_box);
+    GekkoBodyConfig crate =
+        gekko_body_config(GekkoDynamicBody, gekko_vec3(0, GEKKO_FIXED_ONE / 2, 0));
+    scene.crate = gekko_body_create(scene.world, &crate);
+    GekkoShapeConfig crate_box =
+        gekko_box(gekko_vec3(GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2, GEKKO_FIXED_ONE / 2));
+    scene.crate_shape = gekko_shape_add(scene.world, scene.crate, &crate_box);
+    int count = 0;
+    for (int tick = 0; tick < 120; tick++) {
+        gekko_world_step(scene.world, &count);
+    }
+    return scene;
+}
+
+int CountEvents(GekkoWorldEvent** events, int count, GekkoWorldEventType type, bool trigger) {
+    int found = 0;
+    for (int i = 0; i < count; i++) {
+        found += events[i]->type == type && events[i]->data.contact.trigger == trigger;
+    }
+    return found;
+}
 } // namespace
 
 TEST_SUITE("C API") {
@@ -228,6 +264,82 @@ TEST_SUITE("C API") {
         CHECK(hits[0].body == floor);
         CHECK(hits[0].normal.y == GEKKO_FIXED_ONE);
         gekko_world_destroy(&world);
+    }
+
+    TEST_CASE("Changing layers and masks ends contacts and wakes the bodies") {
+        Resting scene = MakeRestingCrate();
+        REQUIRE(gekko_body_sleeping(scene.world, scene.crate));
+
+        gekko_shape_set_layer(scene.world, scene.crate_shape, 2);
+        gekko_shape_set_mask(scene.world, scene.crate_shape, 2);
+        gekko_shape_set_mask(scene.world, scene.floor_shape, 1);
+        CHECK(gekko_shape_layer(scene.world, scene.crate_shape) == 2);
+        CHECK(gekko_shape_mask(scene.world, scene.crate_shape) == 2);
+        CHECK(gekko_shape_mask(scene.world, scene.floor_shape) == 1);
+        CHECK_FALSE(gekko_body_sleeping(scene.world, scene.crate));
+
+        int count = 0;
+        GekkoWorldEvent** events = gekko_world_step(scene.world, &count);
+        CHECK(count == 1);
+        CHECK(CountEvents(events, count, GekkoContactEnded, false) == 1);
+        gekko_world_contacts(scene.world, &count);
+        CHECK(count == 0);
+
+        GekkoFixed before = gekko_body_position(scene.world, scene.crate).y;
+        for (int tick = 0; tick < 10; tick++) {
+            gekko_world_step(scene.world, &count);
+            CHECK(count == 0);
+        }
+        CHECK(gekko_body_position(scene.world, scene.crate).y < before);
+        gekko_world_destroy(&scene.world);
+    }
+
+    TEST_CASE("Turning a shape into a trigger restarts its contacts as triggers") {
+        Resting scene = MakeRestingCrate();
+        REQUIRE(gekko_body_sleeping(scene.world, scene.crate));
+
+        gekko_shape_set_trigger(scene.world, scene.crate_shape, true);
+        CHECK(gekko_shape_trigger(scene.world, scene.crate_shape));
+        CHECK_FALSE(gekko_body_sleeping(scene.world, scene.crate));
+
+        int count = 0;
+        GekkoWorldEvent** events = gekko_world_step(scene.world, &count);
+        CHECK(count == 2);
+        CHECK(events[0]->type == GekkoContactEnded);
+        CHECK_FALSE(events[0]->data.contact.trigger);
+        CHECK(events[1]->type == GekkoContactStarted);
+        CHECK(events[1]->data.contact.trigger);
+
+        GekkoFixed before = gekko_body_position(scene.world, scene.crate).y;
+        for (int tick = 0; tick < 10; tick++) {
+            gekko_world_step(scene.world, &count);
+        }
+        CHECK(gekko_body_position(scene.world, scene.crate).y < before);
+        gekko_world_destroy(&scene.world);
+    }
+
+    TEST_CASE("Widening a static mask wakes the body resting on it") {
+        Resting scene = MakeRestingCrate();
+        gekko_shape_set_mask(scene.world, scene.crate_shape, 0);
+        gekko_shape_set_mask(scene.world, scene.floor_shape, 0);
+        int count = 0;
+        for (int tick = 0; tick < 120; tick++) {
+            gekko_world_step(scene.world, &count);
+        }
+        REQUIRE(gekko_body_position(scene.world, scene.crate).y < -GEKKO_FIXED_ONE);
+        gekko_body_set_position(scene.world, scene.crate, gekko_vec3(0, -GEKKO_FIXED_ONE, 0));
+        gekko_body_set_velocity(scene.world, scene.crate, gekko_vec3(0, 0, 0));
+        gekko_world_set_gravity(scene.world, gekko_vec3(0, 0, 0));
+        for (int tick = 0; tick < 120; tick++) {
+            gekko_world_step(scene.world, &count);
+        }
+        REQUIRE(gekko_body_sleeping(scene.world, scene.crate));
+
+        gekko_shape_set_mask(scene.world, scene.floor_shape, GEKKO_ALL_LAYERS);
+        CHECK_FALSE(gekko_body_sleeping(scene.world, scene.crate));
+        GekkoWorldEvent** events = gekko_world_step(scene.world, &count);
+        CHECK(CountEvents(events, count, GekkoContactStarted, false) == 1);
+        gekko_world_destroy(&scene.world);
     }
 
     TEST_CASE("Deterministic math") {
