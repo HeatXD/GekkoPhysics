@@ -302,9 +302,9 @@ class StateWriter {
     uint8_t* _cursor;
     uint8_t* _limit;
 
-    GEKKO_NO_INLINE void Grow() {
+    GEKKO_NO_INLINE void Grow(uint32_t extra = 0) {
         const uint32_t used = uint32_t(_cursor - _out.data());
-        _out.resize(used * 2 + 64);
+        _out.resize(std::max(used * 2 + 64, used + extra + MAX_VALUE_BYTES));
         _cursor = _out.data() + used;
         _limit = _out.data() + _out.size() - MAX_VALUE_BYTES;
     }
@@ -333,6 +333,16 @@ class StateWriter {
 
     GEKKO_FORCE_INLINE void WriteSigned(int64_t value) {
         Write((uint64_t(value) << 1) ^ uint64_t(value >> 63));
+    }
+
+    void WriteBytes(const Vec<uint8_t>& bytes) {
+        if (_cursor + bytes.size() > _limit) {
+            Grow(bytes.size());
+        }
+        if (bytes.size() != 0) {
+            std::memcpy(_cursor, bytes.data(), bytes.size());
+        }
+        _cursor += bytes.size();
     }
 };
 
@@ -571,7 +581,7 @@ template <typename Q, typename T> class SparseSet {
         load_vec(_dense, stream);
     }
 
-    template <typename Encode> void write(StateWriter& writer, Encode encode) const {
+    void write_header(StateWriter& writer) const {
         writer.Write(uint64_t(_next_id));
         writer.Write(uint64_t(_active_count));
         writer.Write(_free_ids.size());
@@ -579,10 +589,21 @@ template <typename Q, typename T> class SparseSet {
             writer.Write(uint64_t(id));
         }
         writer.Write(_dense.size());
-        for (uint32_t i = 0; i < _dense.size(); i++) {
+    }
+
+    template <typename Encode>
+    GEKKO_FORCE_INLINE void
+    write_entries(StateWriter& writer, Encode encode, uint32_t first, uint32_t end) const {
+        for (uint32_t i = first; i < end; i++) {
             writer.Write(uint64_t(_entities[i]));
             encode(writer, _dense[i]);
         }
+    }
+
+    template <typename Encode>
+    GEKKO_FORCE_INLINE void write(StateWriter& writer, Encode encode) const {
+        write_header(writer);
+        write_entries(writer, encode, 0, _dense.size());
     }
 
     template <typename Decode> bool read(StateReader& reader, Decode decode) {

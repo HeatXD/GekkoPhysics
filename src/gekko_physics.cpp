@@ -20,6 +20,7 @@ const int SWEEP_BISECTIONS = 16;
 const Unit QUERY_MARGIN = Unit{1} / Unit{64};
 const Unit QUERY_FRACTION_MARGIN = Unit::from_raw_value(16);
 const uint32_t PARALLEL_SHAPES = 1000;
+const uint32_t SAVE_SECTIONS = 4;
 const uint32_t TASKS_PER_THREAD = 4;
 const int MIN_CELL_SHIFT = 8;
 const int32_t MAX_CELL_SPAN = 4;
@@ -69,7 +70,7 @@ uint64_t PairKey(ShapeId a, ShapeId b) {
 const uint64_t SAVE_VERSION = 3;
 const uint32_t MAX_SAVED_CONTACTS = 1u << 24;
 
-void WriteUnit(StateWriter& writer, Unit value) {
+GEKKO_FORCE_INLINE void WriteUnit(StateWriter& writer, Unit value) {
     writer.WriteSigned(value.raw_value());
 }
 
@@ -77,7 +78,7 @@ GEKKO_FORCE_INLINE Unit ReadUnit(StateReader& reader) {
     return Unit::from_raw_value(reader.ReadSigned());
 }
 
-void WriteVec3(StateWriter& writer, const Vec3& v) {
+GEKKO_FORCE_INLINE void WriteVec3(StateWriter& writer, const Vec3& v) {
     WriteUnit(writer, v.x);
     WriteUnit(writer, v.y);
     WriteUnit(writer, v.z);
@@ -90,7 +91,7 @@ GEKKO_FORCE_INLINE Vec3 ReadVec3(StateReader& reader) {
     return Vec3(x, y, z);
 }
 
-void WriteMat3(StateWriter& writer, const Mat3& m) {
+GEKKO_FORCE_INLINE void WriteMat3(StateWriter& writer, const Mat3& m) {
     bool identity = m == Mat3();
     writer.Write(identity ? 0 : 1);
     if (!identity) {
@@ -110,7 +111,7 @@ Mat3 ReadMat3(StateReader& reader) {
     return m;
 }
 
-void WriteId(StateWriter& writer, int32_t id) {
+GEKKO_FORCE_INLINE void WriteId(StateWriter& writer, int32_t id) {
     writer.Write(uint64_t(int64_t(id) + 1));
 }
 
@@ -122,7 +123,7 @@ template <typename E> E ReadEnum(StateReader& reader, E last) {
     return E(reader.ReadCount(uint32_t(last)));
 }
 
-void WriteBody(StateWriter& writer, const Body& body) {
+GEKKO_FORCE_INLINE void WriteBody(StateWriter& writer, const Body& body) {
     WriteVec3(writer, body.position);
     WriteVec3(writer, body.velocity);
     WriteMat3(writer, body.rotation);
@@ -154,7 +155,7 @@ void ReadBody(StateReader& reader, Body& body) {
     body.still_ticks = uint8_t(reader.ReadCount(SLEEP_TICKS));
 }
 
-void WriteGroup(StateWriter& writer, const ShapeGroup& group) {
+GEKKO_FORCE_INLINE void WriteGroup(StateWriter& writer, const ShapeGroup& group) {
     WriteId(writer, group.body);
     WriteId(writer, group.next_group);
     WriteId(writer, group.first_shape);
@@ -174,7 +175,7 @@ void ReadGroup(StateReader& reader, ShapeGroup& group) {
     group.enabled = (flags & 2) != 0;
 }
 
-void WriteShape(StateWriter& writer, const Shape& shape) {
+GEKKO_FORCE_INLINE void WriteShape(StateWriter& writer, const Shape& shape) {
     WriteVec3(writer, shape.center);
     WriteMat3(writer, shape.rotation);
     WriteVec3(writer, shape.half_extents);
@@ -204,7 +205,7 @@ void ReadShape(StateReader& reader, Shape& shape) {
     shape.type = ReadEnum(reader, ShapeType::Capsule);
 }
 
-void WriteContact(StateWriter& writer, const Contact& contact) {
+GEKKO_FORCE_INLINE void WriteContact(StateWriter& writer, const Contact& contact) {
     WriteId(writer, contact.body_a);
     WriteId(writer, contact.body_b);
     WriteId(writer, contact.group_a);
@@ -769,16 +770,68 @@ bool World::IsPlanar() const {
     return _def.type == WorldType::World2D;
 }
 
+void World::SaveSection(StateWriter& writer, uint32_t section, uint32_t first, uint32_t end) const {
+    switch (section) {
+    case 0:
+        _bodies.write_entries(writer, WriteBody, first, end);
+        break;
+    case 1:
+        _groups.write_entries(writer, WriteGroup, first, end);
+        break;
+    case 2:
+        _shapes.write_entries(writer, WriteShape, first, end);
+        break;
+    default:
+        for (uint32_t i = first; i < end; i++) {
+            WriteContact(writer, _contacts[i]);
+        }
+        break;
+    }
+}
+
+void World::SaveChunks(StateWriter& writer, uint32_t section, uint32_t chunks) const {
+    for (uint32_t chunk = 0; chunk < chunks; chunk++) {
+        writer.WriteBytes(_save_chunks[section * chunks + chunk]);
+    }
+}
+
 void World::Save(Vec<uint8_t>& out) const {
+    const uint32_t sizes[SAVE_SECTIONS] = {
+        _bodies.size(), _groups.size(), _shapes.size(), _contacts.size()};
+    const uint32_t chunks = TaskCount();
+    if (chunks > 1) {
+        _save_chunks.resize(SAVE_SECTIONS * chunks);
+        Parallel(SAVE_SECTIONS * chunks, [&](uint32_t task) {
+            const uint32_t section = task / chunks;
+            const uint32_t chunk = task % chunks;
+            _save_chunks[task].clear();
+            StateWriter writer(_save_chunks[task]);
+            SaveSection(writer,
+                        section,
+                        ChunkStart(sizes[section], chunks, chunk),
+                        ChunkStart(sizes[section], chunks, chunk + 1));
+        });
+    }
     StateWriter writer(out);
     writer.Write(SAVE_VERSION);
     WriteVec3(writer, _def.gravity);
-    _bodies.write(writer, WriteBody);
-    _groups.write(writer, WriteGroup);
-    _shapes.write(writer, WriteShape);
-    writer.Write(_contacts.size());
-    for (const Contact& contact : _contacts) {
-        WriteContact(writer, contact);
+    if (chunks == 1) {
+        _bodies.write(writer, WriteBody);
+        _groups.write(writer, WriteGroup);
+        _shapes.write(writer, WriteShape);
+        writer.Write(_contacts.size());
+        for (const Contact& contact : _contacts) {
+            WriteContact(writer, contact);
+        }
+    } else {
+        _bodies.write_header(writer);
+        SaveChunks(writer, 0, chunks);
+        _groups.write_header(writer);
+        SaveChunks(writer, 1, chunks);
+        _shapes.write_header(writer);
+        SaveChunks(writer, 2, chunks);
+        writer.Write(_contacts.size());
+        SaveChunks(writer, 3, chunks);
     }
     writer.Write(_pending_ends.size());
     for (const ContactEvent& event : _pending_ends) {
@@ -851,7 +904,6 @@ uint64_t World::Checksum() const {
 void World::Step() {
     const Unit dt = ONE / _def.ticks_per_second;
     _wake_speed = length(_def.gravity) * dt + SLEEP_SPEED;
-    _threads = _shapes.active_size() >= PARALLEL_SHAPES ? _def.thread_count : 1;
     IntegrateVelocities(dt);
     FindContacts();
     UpdateEvents();
@@ -991,14 +1043,18 @@ World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) co
     return world;
 }
 
-uint32_t World::TaskCount() const {
-    return _threads == 1 ? 1 : _threads * TASKS_PER_THREAD;
+uint32_t World::Threads() const {
+    return _shapes.active_size() >= PARALLEL_SHAPES ? _def.thread_count : 1;
 }
 
-template <typename Task> void World::Parallel(uint32_t task_count, Task&& task) {
+uint32_t World::TaskCount() const {
+    return Threads() == 1 ? 1 : Threads() * TASKS_PER_THREAD;
+}
+
+template <typename Task> void World::Parallel(uint32_t task_count, Task&& task) const {
     using Callable = std::remove_reference_t<Task>;
     _workers.Run(
-        _threads,
+        Threads(),
         task_count,
         [](void* context, uint32_t index) { (*static_cast<Callable*>(context))(index); },
         &task);
@@ -1512,7 +1568,7 @@ World::Store(Vec3* vectors, const SolverContact& solver, const Vec3& a, const Ve
 void World::GroupSolverIslands() {
     _solver_islands.clear();
     _island_starts.clear();
-    if (_threads == 1) {
+    if (Threads() == 1) {
         _island_starts.push_back(0);
         _island_starts.push_back(_solver_contacts.size());
         return;
