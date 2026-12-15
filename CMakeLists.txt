@@ -18,6 +18,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
     add_executable(GekkoPhysicsTests
         tests/gekko_algo_tests.cpp
+        tests/gekko_determinism_tests.cpp
         tests/gekko_physics_tests.cpp
     )
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
