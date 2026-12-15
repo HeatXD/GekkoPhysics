@@ -1,6 +1,8 @@
 #include "doctest/doctest.h"
+#include "gekko_algo.h"
 #include "test_scenes.h"
 
+#include <algorithm>
 #include <cstring>
 #include <ranges>
 #include <stdexcept>
@@ -868,6 +870,47 @@ TEST_SUITE("World triggers and events") {
                 CHECK(Key(contacts[i - 1].shape_a, contacts[i - 1].shape_b) <
                       Key(contacts[i].shape_a, contacts[i].shape_b));
             }
+        }
+    }
+
+    TEST_CASE("every touching pair is found whatever the shape sizes") {
+        const Unit radii[] = {Fraction(1, 20), Fraction(1, 4), Unit{1}, Unit{3}, Unit{40}};
+        for (WorldType type : {WorldType::World3D, WorldType::World2D}) {
+            World world = MakeWeightlessWorld(type);
+            TestScenes::Rng rng{7};
+            std::vector<Sphere> spheres;
+            std::vector<ShapeId> shapes;
+            std::vector<bool> dynamic;
+            for (int i = 0; i < 400; i++) {
+                const Unit radius = radii[rng.Range(0, 4) == 4 ? 4 : rng.Range(0, 3)];
+                const Unit z = type == WorldType::World2D ? Unit{0} : Unit{rng.Range(-30, 30)};
+                const Vec3 center = V(Unit{rng.Range(-30, 30)}, Unit{rng.Range(-30, 30)}, z) +
+                                    Fraction(rng.Range(0, 99), 100);
+                const Vec3 position = type == WorldType::World2D ? V(center.x, center.y) : center;
+                const BodyType body_type = i % 5 == 0 ? BodyType::Static : BodyType::Dynamic;
+                const BodyId body = AddBody(world, body_type, position, ShapeDef::Sphere(radius));
+                spheres.push_back(Sphere{position, radius});
+                shapes.push_back(*world.BodyShapes(body).begin());
+                dynamic.push_back(body_type == BodyType::Dynamic);
+            }
+            world.Step();
+
+            std::vector<uint64_t> expected;
+            for (size_t i = 0; i < spheres.size(); i++) {
+                for (size_t j = i + 1; j < spheres.size(); j++) {
+                    if ((dynamic[i] || dynamic[j]) &&
+                        Algo::CollideSpheres(spheres[i], spheres[j]).hit) {
+                        expected.push_back(Key(shapes[i], shapes[j]));
+                    }
+                }
+            }
+            std::vector<uint64_t> found;
+            for (const Contact& contact : world.GetContacts()) {
+                found.push_back(Key(contact.shape_a, contact.shape_b));
+            }
+            std::sort(expected.begin(), expected.end());
+            CHECK(expected.size() > 100);
+            CHECK(found == expected);
         }
     }
 

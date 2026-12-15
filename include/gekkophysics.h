@@ -407,7 +407,16 @@ class World {
         BodyType body_type = BodyType::Static;
         bool is_awake = false;
         bool is_trigger = false;
+        bool is_large = false;
         AABB bounds;
+    };
+
+    struct GridEntry {
+        AABB bounds;
+        int32_t x = 0;
+        int32_t y = 0;
+        int32_t z = 0;
+        uint32_t proxy = 0;
     };
 
     struct SolverContact {
@@ -436,6 +445,11 @@ class World {
     Vec<AABB> _shape_bounds;
     Vec<uint32_t> _shape_proxies;
     Vec<uint32_t> _sweep_order;
+    Vec<int64_t> _proxy_sizes;
+    std::vector<GridEntry> _grid_entries;
+    std::vector<GridEntry> _grid_cells;
+    std::vector<uint32_t> _bucket_starts;
+    Vec<uint32_t> _large_proxies;
     Vec<uint32_t> _candidates;
     Vec<uint64_t> _pairs;
     Vec<uint64_t> _pair_shapes;
@@ -477,6 +491,11 @@ class World {
     void BuildProxies();
     void SortSweepOrder();
     void FindPairs();
+    int CellShift();
+    void FillGrid(int shift);
+    void FindGridPairs(int shift);
+    void FindLargePairs(int shift);
+    void TestProxies(uint32_t first, uint32_t second);
     void FindShapePairs(uint32_t first, uint32_t second);
     void AddPair(uint32_t a, uint32_t b);
     void FindContacts();

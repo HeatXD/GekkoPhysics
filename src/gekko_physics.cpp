@@ -2,6 +2,7 @@
 #include "gekkophysics.h"
 
 #include <algorithm>
+#include <bit>
 
 #define XXH_INLINE_ALL
 #include "xxhash.h"
@@ -17,6 +18,24 @@ const int MAX_SWEEP_STEPS = 64;
 const int SWEEP_BISECTIONS = 16;
 const Unit QUERY_MARGIN = Unit{1} / Unit{64};
 const Unit QUERY_FRACTION_MARGIN = Unit::from_raw_value(16);
+const int MIN_CELL_SHIFT = 8;
+const int32_t MAX_CELL_SPAN = 4;
+
+uint32_t CellHash(int32_t x, int32_t y, int32_t z) {
+    uint64_t hash = (uint64_t(uint32_t(x)) | uint64_t(uint32_t(y)) << 32) * 0x9e3779b97f4a7c15ull;
+    hash ^= uint64_t(uint32_t(z)) * 0xc2b2ae3d27d4eb4full;
+    hash ^= hash >> 29;
+    return uint32_t((hash * 0xbf58476d1ce4e5b9ull) >> 32);
+}
+
+bool Touching(const AABB& a, const AABB& b) {
+    return (a.min.x <= b.max.x) & (b.min.x <= a.max.x) & (a.min.y <= b.max.y) &
+           (b.min.y <= a.max.y) & (a.min.z <= b.max.z) & (b.min.z <= a.max.z);
+}
+
+int32_t Cell(Unit value, int shift) {
+    return int32_t(value.raw_value() >> shift);
+}
 
 Unit ClampUnit(Unit value, int64_t limit) {
     return clamp(value, Unit{-limit}, Unit{limit});
@@ -1028,23 +1047,141 @@ void World::SortSweepOrder() {
 void World::FindPairs() {
     _pairs.clear();
     _pair_shapes.clear();
-    const uint32_t count = _sweep_order.size();
-    for (uint32_t i = 0; i < count; i++) {
-        const Proxy& a = _proxies[_sweep_order[i]];
-        for (uint32_t j = i + 1; j < count; j++) {
-            const Proxy& b = _proxies[_sweep_order[j]];
-            if (a.bounds.max.x < b.bounds.min.x) {
-                break;
+    const int shift = CellShift();
+    FillGrid(shift);
+    FindGridPairs(shift);
+    FindLargePairs(shift);
+}
+
+int World::CellShift() {
+    _proxy_sizes.clear();
+    for (const Proxy& proxy : _proxies) {
+        const Vec3 size = proxy.bounds.max - proxy.bounds.min;
+        int64_t largest = std::max(size.x.raw_value(), size.y.raw_value());
+        if (!IsPlanar()) {
+            largest = std::max(largest, size.z.raw_value());
+        }
+        _proxy_sizes.push_back(largest);
+    }
+    if (_proxy_sizes.empty()) {
+        return MIN_CELL_SHIFT;
+    }
+    int64_t* middle = _proxy_sizes.begin() + _proxy_sizes.size() / 2;
+    std::nth_element(_proxy_sizes.begin(), middle, _proxy_sizes.end());
+    return std::max(MIN_CELL_SHIFT, int(std::bit_width(uint64_t(*middle))));
+}
+
+void World::FillGrid(int shift) {
+    _grid_entries.clear();
+    _large_proxies.clear();
+    const bool planar = IsPlanar();
+    for (uint32_t i = 0; i < _proxies.size(); i++) {
+        Proxy& proxy = _proxies[i];
+        const AABB& bounds = proxy.bounds;
+        const int32_t low_x = Cell(bounds.min.x, shift);
+        const int32_t low_y = Cell(bounds.min.y, shift);
+        const int32_t low_z = planar ? 0 : Cell(bounds.min.z, shift);
+        const int32_t high_x = Cell(bounds.max.x, shift);
+        const int32_t high_y = Cell(bounds.max.y, shift);
+        const int32_t high_z = planar ? 0 : Cell(bounds.max.z, shift);
+        proxy.is_large = high_x - low_x >= MAX_CELL_SPAN || high_y - low_y >= MAX_CELL_SPAN ||
+                         high_z - low_z >= MAX_CELL_SPAN;
+        if (proxy.is_large) {
+            _large_proxies.push_back(i);
+            continue;
+        }
+        for (int32_t z = low_z; z <= high_z; z++) {
+            for (int32_t y = low_y; y <= high_y; y++) {
+                for (int32_t x = low_x; x <= high_x; x++) {
+                    _grid_entries.push_back(GridEntry{bounds, x, y, z, i});
+                }
             }
-            bool can_respond = a.body_type == BodyType::Dynamic ||
-                               b.body_type == BodyType::Dynamic || a.is_trigger || b.is_trigger;
-            bool layers_match = (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
-            if (a.body == b.body || !can_respond || !layers_match ||
-                !Algo::OverlapAABB(a.bounds, b.bounds)) {
+        }
+    }
+
+    const uint32_t bucket_count = std::bit_ceil(std::max<uint32_t>(_grid_entries.size(), 1));
+    const uint32_t mask = bucket_count - 1;
+    _bucket_starts.assign(bucket_count + 1, 0);
+    for (const GridEntry& entry : _grid_entries) {
+        _bucket_starts[(CellHash(entry.x, entry.y, entry.z) & mask) + 1]++;
+    }
+    for (uint32_t bucket = 0; bucket < bucket_count; bucket++) {
+        _bucket_starts[bucket + 1] += _bucket_starts[bucket];
+    }
+    _grid_cells.resize(_grid_entries.size());
+    for (const GridEntry& entry : _grid_entries) {
+        _grid_cells[_bucket_starts[CellHash(entry.x, entry.y, entry.z) & mask]++] = entry;
+    }
+    for (uint32_t bucket = bucket_count; bucket > 0; bucket--) {
+        _bucket_starts[bucket] = _bucket_starts[bucket - 1];
+    }
+    _bucket_starts[0] = 0;
+}
+
+void World::FindGridPairs(int shift) {
+    const bool planar = IsPlanar();
+    const uint32_t bucket_count = _bucket_starts.size() - 1;
+    for (uint32_t bucket = 0; bucket < bucket_count; bucket++) {
+        const uint32_t end = _bucket_starts[bucket + 1];
+        for (uint32_t i = _bucket_starts[bucket]; i < end; i++) {
+            const GridEntry& first = _grid_cells[i];
+            const AABB& a = first.bounds;
+            for (uint32_t j = i + 1; j < end; j++) {
+                const GridEntry& second = _grid_cells[j];
+                const AABB& b = second.bounds;
+                const bool same_cell =
+                    (second.x == first.x) & (second.y == first.y) & (second.z == first.z);
+                if (!(same_cell & Touching(a, b))) {
+                    continue;
+                }
+                if (Cell(std::max(a.min.x, b.min.x), shift) != first.x ||
+                    Cell(std::max(a.min.y, b.min.y), shift) != first.y ||
+                    (!planar && Cell(std::max(a.min.z, b.min.z), shift) != first.z)) {
+                    continue;
+                }
+                TestProxies(first.proxy, second.proxy);
+            }
+        }
+    }
+}
+
+void World::FindLargePairs(int shift) {
+    if (_large_proxies.empty()) {
+        return;
+    }
+    SortSweepOrder();
+    const int64_t reach = int64_t(MAX_CELL_SPAN) << shift;
+    auto min_x = [this](uint32_t index) { return _proxies[index].bounds.min.x.raw_value(); };
+    for (uint32_t large : _large_proxies) {
+        const AABB& bounds = _proxies[large].bounds;
+        const int64_t low = min_x(large);
+        const int64_t high = bounds.max.x.raw_value();
+        const uint32_t* from = std::lower_bound(
+            _sweep_order.begin(), _sweep_order.end(), low - reach, [&](uint32_t index, int64_t x) {
+                return min_x(index) < x;
+            });
+        for (const uint32_t* it = from; it != _sweep_order.end() && min_x(*it) <= high; ++it) {
+            const uint32_t other = *it;
+            const Proxy& candidate = _proxies[other];
+            if (candidate.is_large &&
+                (min_x(other) < low || (min_x(other) == low && other <= large))) {
                 continue;
             }
-            FindShapePairs(_sweep_order[i], _sweep_order[j]);
+            if (Algo::OverlapAABB(bounds, candidate.bounds)) {
+                TestProxies(large, other);
+            }
         }
+    }
+}
+
+void World::TestProxies(uint32_t first, uint32_t second) {
+    const Proxy& a = _proxies[first];
+    const Proxy& b = _proxies[second];
+    const bool can_respond = a.body_type == BodyType::Dynamic || b.body_type == BodyType::Dynamic ||
+                             a.is_trigger || b.is_trigger;
+    const bool layers_match = (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
+    if (a.body != b.body && can_respond && layers_match) {
+        FindShapePairs(first, second);
     }
 }
 
