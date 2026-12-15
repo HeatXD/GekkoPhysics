@@ -6,7 +6,7 @@ Everything is in `gekkophysics.h`, in the `GekkoPhysics` namespace. A world owns
 
 ```cpp
 World world({
-    .dimensions = Dimensions::Two,
+    .type = WorldType::World2D,
     .gravity = Vec3(Unit{0}, Unit{-20}, Unit{0}),
 });
 ```

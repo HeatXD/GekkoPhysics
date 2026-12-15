@@ -7,7 +7,7 @@ Deterministic fixed-point physics for rollback games, in C++20. Every number is 
 
 using namespace GekkoPhysics;
 
-World world({.dimensions = Dimensions::Two});
+World world({.type = WorldType::World2D});
 
 BodyId floor = world.CreateBody({.type = BodyType::Static, .position = Vec3(Unit{0}, Unit{-1}, Unit{0})});
 world.AddShape(floor, ShapeDef::Box(Vec3(Unit{20}, Unit{1}, Unit{1})));

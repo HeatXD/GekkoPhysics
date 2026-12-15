@@ -32,9 +32,9 @@ constexpr Unit MIN_MASS = Unit::from_raw_value(64);
 constexpr uint8_t SLEEP_TICKS = 30;
 constexpr Unit SLEEP_SPEED = Unit::from_raw_value(1 << 12);
 
-enum class Dimensions : uint8_t {
-    Three,
-    Two,
+enum class WorldType : uint8_t {
+    World3D,
+    World2D,
 };
 
 enum class BodyType : uint8_t {
@@ -50,8 +50,8 @@ enum class ShapeType : uint8_t {
 };
 
 struct WorldDef {
-    // In two dimensions bodies move in the xy plane and rotate only around z.
-    Dimensions dimensions = Dimensions::Three;
+    // In a 2D world bodies move in the xy plane and rotate only around z.
+    WorldType type = WorldType::World3D;
     Vec3 gravity = Vec3(Unit{0}, Unit{-10}, Unit{0});
     Unit ticks_per_second{60};
     uint8_t solver_iterations = 8;

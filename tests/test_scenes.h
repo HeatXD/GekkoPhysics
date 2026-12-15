@@ -51,7 +51,7 @@ inline int CeilRoot(int count, int power) {
 inline void Build(Scene& scene, SceneKind kind, int count) {
     bool flat = kind != SceneKind::Mixed3D;
     WorldDef world_def;
-    world_def.dimensions = flat ? Dimensions::Two : Dimensions::Three;
+    world_def.type = flat ? WorldType::World2D : WorldType::World3D;
     scene.world = World(world_def);
     int per_row = CeilRoot(count, flat ? 2 : 3);
     int spacing = 2;

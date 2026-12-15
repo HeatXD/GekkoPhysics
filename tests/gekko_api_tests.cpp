@@ -22,7 +22,7 @@ namespace {
 const Unit HALF = Unit{1} / Unit{2};
 
 World MakeScene() {
-    World world({.dimensions = Dimensions::Two});
+    World world({.type = WorldType::World2D});
     BodyId floor = world.CreateBody({
         .type = BodyType::Static,
         .position = Vec3(Unit{0}, Unit{-1}, Unit{0}),
@@ -39,8 +39,8 @@ World MakeScene() {
 
 TEST_SUITE("API") {
     TEST_CASE("defs take designated initializers and keep their defaults") {
-        World world({.dimensions = Dimensions::Two, .solver_iterations = 4});
-        CHECK(world.GetDef().dimensions == Dimensions::Two);
+        World world({.type = WorldType::World2D, .solver_iterations = 4});
+        CHECK(world.GetDef().type == WorldType::World2D);
         CHECK(world.GetDef().solver_iterations == 4);
         CHECK(world.GetDef().gravity == Vec3(Unit{0}, Unit{-10}, Unit{0}));
 

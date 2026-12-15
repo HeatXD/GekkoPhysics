@@ -287,7 +287,7 @@ TEST_SUITE("World ray casts") {
 
     TEST_CASE("two dimensional worlds cast in the plane") {
         WorldDef def;
-        def.dimensions = Dimensions::Two;
+        def.type = WorldType::World2D;
         World world(def);
         BodyId box = AddStatic(
             world, V(U(5), U(0), U(0)), ShapeDef::Box(V(U(1), U(1), U(1))), Mat3::RotateZ(45));
@@ -453,7 +453,7 @@ TEST_SUITE("World shape casts") {
 
     TEST_CASE("filters and two dimensional casts") {
         WorldDef def;
-        def.dimensions = Dimensions::Two;
+        def.type = WorldType::World2D;
         World world(def);
         BodyId first = AddStatic(
             world, V(U(5), U(0), U(0)), ShapeDef::Box(V(U(1), U(1), U(1))), Mat3::RotateZ(45));

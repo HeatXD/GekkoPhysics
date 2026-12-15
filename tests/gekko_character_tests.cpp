@@ -12,9 +12,9 @@ Vec3 V(Unit x, Unit y, Unit z = Unit{0}) {
     return Vec3(x, y, z);
 }
 
-World MakeWorld(Dimensions dimensions = Dimensions::Three) {
+World MakeWorld(WorldType type = WorldType::World3D) {
     WorldDef def;
-    def.dimensions = dimensions;
+    def.type = type;
     return World(def);
 }
 
@@ -178,7 +178,7 @@ TEST_SUITE("Character movement") {
     }
 
     TEST_CASE("characters move in the plane in 2D") {
-        World world = MakeWorld(Dimensions::Two);
+        World world = MakeWorld(WorldType::World2D);
         AddFloor(world);
         Walker walker{world, AddCharacter(world, V(Unit{0}, Unit{3}))};
         walker.Walk(V(Unit{2}, Unit{0}, Unit{5}), 60);
