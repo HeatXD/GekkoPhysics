@@ -460,6 +460,12 @@ class World {
     std::vector<int32_t> _island_parents;
     std::vector<uint8_t> _island_still_ticks;
 
+    SparseSet<BodyId, Body> _loaded_bodies;
+    SparseSet<ShapeGroupId, ShapeGroup> _loaded_groups;
+    SparseSet<ShapeId, Shape> _loaded_shapes;
+    Vec<Contact> _loaded_contacts;
+    Vec<ContactEvent> _loaded_ends;
+
     mutable Vec<uint8_t> _saved;
     mutable Vec<ShapeId> _overlaps;
 
