@@ -40,7 +40,7 @@ jobs:
       - name: Check clang-format
         run: |
           python -m pip install clang-format==22.1.8
-          clang-format --dry-run --Werror include/*.h src/*.cpp tests/*.cpp tests/*.h benchmarks/*.cpp examples/*.cpp
+          clang-format --dry-run --Werror include/*.h src/*.cpp tests/*.cpp tests/*.h benchmarks/*.cpp examples/*.cpp examples/common/*.h examples/common/*.cpp
 
   test:
     name: Test ${{ matrix.name }}
@@ -77,7 +77,7 @@ jobs:
         run: ctest --test-dir build --build-config Release --output-on-failure
 
   example:
-    name: Example scene
+    name: Examples
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -90,3 +90,6 @@ jobs:
           sudo apt-get install -y libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl1-mesa-dev
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DGEKKOPHYSICS_BUILD_EXAMPLES=ON
           cmake --build build --parallel
+
+      - name: Run hello world
+        run: build/examples/example_hello_world
