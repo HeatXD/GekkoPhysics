@@ -5,647 +5,361 @@
 #include <algorithm>
 
 namespace GekkoPhysics {
-void World::SetOrientation(const Vec3& up) {
-    _up = up;
+namespace {
+const Unit ZERO{0};
+const Unit ONE{1};
+const Unit POSITION_SLOP = Unit{1} / Unit{100};
+const Unit POSITION_CORRECTION = Unit{1} / Unit{5};
+const Unit BOUNCE_THRESHOLD{1};
+
+Unit ClampUnit(Unit value, int64_t limit) {
+    return clamp(value, Unit{-limit}, Unit{limit});
 }
 
-void World::SetOrigin(const Vec3& origin) {
-    _origin = origin;
+Vec3 ClampVec(const Vec3& v, int64_t limit) {
+    return Vec3(ClampUnit(v.x, limit), ClampUnit(v.y, limit), ClampUnit(v.z, limit));
 }
 
-void World::SetUpdateRate(const Unit& rate) {
-    _update_rate = rate;
+Unit ClampSize(Unit value) {
+    return clamp(value, MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE});
 }
 
-void World::SetSolverIterations(uint8_t iterations) {
-    _solver_iterations = iterations;
+Vec3 Negate(const Vec3& v) {
+    return Vec3(ZERO - v.x, ZERO - v.y, ZERO - v.z);
 }
 
-void World::SetDimensions(Dimensions dimensions) {
-    _dimensions = dimensions;
+uint64_t PairKey(ShapeId a, ShapeId b) {
+    uint64_t low = uint32_t(a < b ? a : b);
+    uint64_t high = uint32_t(a < b ? b : a);
+    return (low << 32) | high;
 }
 
-Dimensions World::GetDimensions() const {
-    return _dimensions;
+uint64_t PairKey(const Contact& contact) {
+    return PairKey(contact.shape_a, contact.shape_b);
 }
 
-Identifier World::CreateBody() {
-    return _bodies.insert({});
-}
-
-Identifier World::AddShapeGroup(Identifier body_id) {
-    if (!_bodies.contains(body_id))
-        return INVALID_ID;
-
-    // no shapegroups? create a link.
-    auto& body = _bodies.get(body_id);
-    if (body.link_shape_groups == INVALID_ID) {
-        body.link_shape_groups = CreateLink();
-        // still invalid? return.
-        if (body.link_shape_groups == INVALID_ID) {
-            return INVALID_ID;
-        }
-    }
-
-    Identifier group_id = INVALID_ID;
-    auto& link = _links.get(body.link_shape_groups);
-    for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-        if (link.children[i] == INVALID_ID) {
-            group_id = _shape_groups.insert({});
-            _shape_groups.get(group_id).owner_body = body_id;
-            link.children[i] = group_id;
-            break;
-        }
-    }
-
-    return group_id;
-}
-
-Identifier World::AddShape(Identifier shape_group_id, Shape::Type shape_type) {
-    if (shape_type == Shape::None || !_shape_groups.contains(shape_group_id)) {
-        return INVALID_ID;
-    }
-
-    // no shapes? create a link.
-    auto& shape_group = _shape_groups.get(shape_group_id);
-    if (shape_group.link_shapes == INVALID_ID) {
-        shape_group.link_shapes = CreateLink();
-        // still invalid? return.
-        if (shape_group.link_shapes == INVALID_ID) {
-            return INVALID_ID;
-        }
-    }
-
-    Identifier shape_id = INVALID_ID;
-    auto& link = _links.get(shape_group.link_shapes);
-    for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-        if (link.children[i] == INVALID_ID) {
-            auto shape = Shape();
-            shape.type = shape_type;
-
-            switch (shape.type) {
-            case Shape::OBB:
-                shape.shape_type_id = _obbs.insert({});
-                break;
-            case Shape::Sphere:
-                shape.shape_type_id = _spheres.insert({});
-                break;
-            case Shape::Capsule:
-                shape.shape_type_id = _capsules.insert({});
-                break;
-            }
-
-            link.children[i] = _shapes.insert(shape);
-            shape_id = link.children[i];
-            break;
-        }
-    }
-
-    return shape_id;
-}
-
-Identifier World::AddSphere(Identifier group_id, Vec3 center, Unit radius) {
-    Identifier sid = AddShape(group_id, Shape::Sphere);
-    Sphere& s = _spheres.get(_shapes.get(sid).shape_type_id);
-    s.center = center;
-    s.radius = radius;
-    return sid;
-}
-
-Identifier World::AddOBB(Identifier group_id, Vec3 center, Vec3 half_extents, Mat3 rotation) {
-    Identifier sid = AddShape(group_id, Shape::OBB);
-    OBB& o = _obbs.get(_shapes.get(sid).shape_type_id);
-    o.center = center;
-    o.half_extents = half_extents;
-    o.rotation = rotation;
-    return sid;
-}
-
-Identifier World::AddCapsule(Identifier group_id, Vec3 start, Vec3 end, Unit radius) {
-    Identifier sid = AddShape(group_id, Shape::Capsule);
-    Capsule& c = _capsules.get(_shapes.get(sid).shape_type_id);
-    c.start = start;
-    c.end = end;
-    c.radius = radius;
-    return sid;
-}
-
-void World::RemoveBody(Identifier id) {
-    // when removing a body also remove all its links, shapegroups and shapes
-    if (!_bodies.contains(id))
+void Tangents(const Vec3& normal, bool planar, Vec3& first, Vec3& second) {
+    if (planar) {
+        first = Vec3(ZERO - normal.y, normal.x, ZERO);
+        second = Vec3();
         return;
-
-    auto& body = _bodies.get(id);
-    // cleanup shapegroups
-    if (body.link_shape_groups != INVALID_ID) {
-        auto& link = _links.get(body.link_shape_groups);
-        for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-            RemoveShapeGroup(id, link.children[i]);
-        }
-        _links.remove(body.link_shape_groups);
     }
+    Vec3 axis = abs(normal.x) < Unit{1} / Unit{2} ? Vec3(ONE, ZERO, ZERO) : Vec3(ZERO, ONE, ZERO);
+    first = normalize(normal.Cross(axis));
+    second = normal.Cross(first);
+}
+} // namespace
 
-    // cleanup body
+ShapeDef ShapeDef::Sphere(Unit radius, Vec3 center) {
+    ShapeDef def;
+    def.type = ShapeType::Sphere;
+    def.radius = radius;
+    def.center = center;
+    return def;
+}
+
+ShapeDef ShapeDef::Box(Vec3 half_extents, Vec3 center, Mat3 rotation) {
+    ShapeDef def;
+    def.type = ShapeType::Box;
+    def.half_extents = half_extents;
+    def.center = center;
+    def.rotation = rotation;
+    return def;
+}
+
+ShapeDef ShapeDef::Capsule(Unit radius, Unit height, Vec3 center, Mat3 rotation) {
+    ShapeDef def;
+    def.type = ShapeType::Capsule;
+    def.radius = radius;
+    def.height = height;
+    def.center = center;
+    def.rotation = rotation;
+    return def;
+}
+
+World::World(const WorldDef& def) : _def(def) {
+    if (_def.ticks_per_second < ONE) {
+        _def.ticks_per_second = ONE;
+    }
+    if (_def.solver_iterations == 0) {
+        _def.solver_iterations = 1;
+    }
+    _def.gravity = ClampVec(_def.gravity, MAX_SPEED);
+}
+
+BodyId World::CreateBody(const BodyDef& def) {
+    Body body;
+    body.type = def.type;
+    body.position = ClampVec(def.position, MAX_COORDINATE);
+    body.velocity = def.type == BodyType::Static ? Vec3() : ClampVec(def.velocity, MAX_SPEED);
+    body.rotation = def.rotation;
+    body.gravity_scale = def.gravity_scale;
+    body.linear_damping = def.linear_damping < ZERO ? ZERO : def.linear_damping;
+    body.user_data = def.user_data;
+    if (IsPlanar()) {
+        body.position.z = ZERO;
+        body.velocity.z = ZERO;
+    }
+    BodyId id = _bodies.insert(body);
+    if (id != INVALID_ID) {
+        SetMass(id, def.mass);
+    }
+    return id;
+}
+
+void World::DestroyBody(BodyId id) {
+    if (!_bodies.contains(id)) {
+        return;
+    }
+    ShapeId shape = _bodies.get(id).first_shape;
+    while (shape != INVALID_ID) {
+        ShapeId next = _shapes.get(shape).next_shape;
+        _shapes.remove(shape);
+        shape = next;
+    }
     _bodies.remove(id);
-}
 
-void World::RemoveShapeGroup(Identifier body_id, Identifier shape_group_id) {
-    if (body_id == INVALID_ID || shape_group_id == INVALID_ID || !_bodies.contains(body_id) ||
-        !_shape_groups.contains(shape_group_id))
-        return;
-
-    // cleanup shapegroup link in body
-    auto& body = _bodies.get(body_id);
-    if (body.link_shape_groups == INVALID_ID)
-        return;
-    auto& shapegroup_link = _links.get(body.link_shape_groups);
-    bool found_group = false;
-    for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-        if (shapegroup_link.children[i] == shape_group_id) {
-            // mark link as free/open
-            shapegroup_link.children[i] = INVALID_ID;
-            found_group = true;
-            break;
+    Vec<Contact> kept;
+    for (const Contact& contact : _contacts) {
+        if (contact.body_a != id && contact.body_b != id) {
+            kept.push_back(contact);
         }
     }
-
-    // no group found in the right body? dont process
-    if (!found_group)
-        return;
-
-    // remove shapes within the group
-    auto& group = _shape_groups.get(shape_group_id);
-    if (group.link_shapes != INVALID_ID) {
-        auto& shapes_link = _links.get(group.link_shapes);
-        for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-            RemoveShape(shape_group_id, shapes_link.children[i]);
-        }
-        _links.remove(group.link_shapes);
-    }
-
-    // remove shapegroup
-    _shape_groups.remove(shape_group_id);
+    _contacts = kept;
 }
 
-void World::RemoveShape(Identifier shape_group_id, Identifier shape_id) {
-    if (shape_id == INVALID_ID || shape_group_id == INVALID_ID || !_shapes.contains(shape_id) ||
-        !_shape_groups.contains(shape_group_id))
-        return;
-
-    // cleanup shapes link in shapegroup
-    auto& shape_group = _shape_groups.get(shape_group_id);
-    if (shape_group.link_shapes == INVALID_ID)
-        return;
-    auto& shapes_link = _links.get(shape_group.link_shapes);
-    bool found_shape = false;
-    for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-        if (shapes_link.children[i] == shape_id) {
-            // mark link as free/open
-            shapes_link.children[i] = INVALID_ID;
-            found_shape = true;
-            break;
-        }
-    }
-
-    // no shape found? return.
-    if (!found_shape)
-        return;
-
-    auto& shape = _shapes.get(shape_id);
-
-    // remove collision shape based on shapetype
-    switch (shape.type) {
-    case Shape::OBB:
-        _obbs.remove(shape.shape_type_id);
-        break;
-    case Shape::Sphere:
-        _spheres.remove(shape.shape_type_id);
-        break;
-    case Shape::Capsule:
-        _capsules.remove(shape.shape_type_id);
-        break;
-    }
-
-    // cleanup shape
-    _shapes.remove(shape_id);
+bool World::IsValid(BodyId id) const {
+    return _bodies.contains(id);
 }
 
-void World::Save(MemStream& stream) {
-    _bodies.save(stream);
-    _shape_groups.save(stream);
-    _shapes.save(stream);
-
-    _links.save(stream);
-
-    _obbs.save(stream);
-    _spheres.save(stream);
-    _capsules.save(stream);
-
-    save_vec(_contacts, stream);
-
-    stream.write_chunk(&_origin, sizeof(Vec3));
-    stream.write_chunk(&_up, sizeof(Vec3));
-    stream.write_chunk(&_update_rate, sizeof(Unit));
-    stream.write_chunk(&_solver_iterations, sizeof(uint8_t));
-}
-
-void World::Load(MemStream& stream) {
-    _bodies.load(stream);
-    _shape_groups.load(stream);
-    _shapes.load(stream);
-
-    _links.load(stream);
-
-    _obbs.load(stream);
-    _spheres.load(stream);
-    _capsules.load(stream);
-
-    load_vec(_contacts, stream);
-
-    uint32_t chunk_size = 0;
-
-    auto chunk_data = stream.read_chunk(chunk_size);
-    std::memcpy(&_origin, chunk_data, chunk_size);
-
-    chunk_data = stream.read_chunk(chunk_size);
-    std::memcpy(&_up, chunk_data, chunk_size);
-
-    chunk_data = stream.read_chunk(chunk_size);
-    std::memcpy(&_update_rate, chunk_data, chunk_size);
-
-    chunk_data = stream.read_chunk(chunk_size);
-    std::memcpy(&_solver_iterations, chunk_data, chunk_size);
-}
-
-void World::Update() {
-    const Unit dt = 1 / _update_rate;
-    for (auto& body : _bodies) {
-        if (body.is_static)
-            continue;
-        body.velocity += body.acceleration * dt;
-        body.position += body.velocity * dt;
-        if (_dimensions == Dimensions::Two) {
-            body.velocity.z = Unit{0};
-            body.position.z = Unit{0};
-        }
-    }
-
-    CheckCollisions();
-    ResolveCollisions();
-}
-
-void World::ResolveCollisions() {
-    const Unit zero{0};
-    const Unit two{2};
-    const Unit correction_factor = Unit{2} / Unit{5}; // 0.4
-    const Unit slop = Unit{1} / Unit{100};            // 0.01
-
-    // Precompute target separation for each contact so we can
-    // re-evaluate effective depth each iteration as positions change.
-    // target = (b.pos - a.pos).Dot(normal) + depth  (projection at zero-overlap)
-    Vec<Unit>& targets = _contact_targets;
-    targets.clear();
-    _contact_bodies.resize(size_t(_contacts.size()) * 2);
-    for (uint32_t i = 0; i < _contacts.size(); i++) {
-        const ContactPair& contact = _contacts[i];
-        if (contact.is_trigger) {
-            targets.push_back(zero);
-            continue;
-        }
-        _contact_bodies[i * 2] = &_bodies.get(contact.body_a);
-        _contact_bodies[i * 2 + 1] = &_bodies.get(contact.body_b);
-        const Body& a = *_contact_bodies[i * 2];
-        const Body& b = *_contact_bodies[i * 2 + 1];
-        Unit proj = (b.position - a.position).Dot(contact.normal);
-        targets.push_back(proj + contact.depth);
-    }
-
-    // Position correction — multiple iterations for convergence
-    for (uint8_t iter = 0; iter < _solver_iterations; iter++) {
-        for (uint32_t i = 0; i < _contacts.size(); i++) {
-            const ContactPair& contact = _contacts[i];
-            if (contact.is_trigger)
-                continue;
-
-            Body& a = *_contact_bodies[i * 2];
-            Body& b = *_contact_bodies[i * 2 + 1];
-
-            // Recompute effective depth from current positions
-            Unit current_proj = (b.position - a.position).Dot(contact.normal);
-            Unit effective_depth = targets[i] - current_proj;
-
-            Unit pen = effective_depth - slop;
-            if (pen <= zero)
-                continue;
-            Unit correction = pen * correction_factor;
-
-            if (a.is_static) {
-                b.position += contact.normal * correction;
-            } else if (b.is_static) {
-                a.position -= contact.normal * correction;
-            } else {
-                Unit half_corr = correction / two;
-                a.position -= contact.normal * half_corr;
-                b.position += contact.normal * half_corr;
-            }
-        }
-    }
-
-    // Velocity correction — single pass after position settled
-    // Normal points from a toward b, so positive v_rel_n means approaching
-    for (uint32_t i = 0; i < _contacts.size(); i++) {
-        const ContactPair& contact = _contacts[i];
-        if (contact.is_trigger)
-            continue;
-
-        Body& a = *_contact_bodies[i * 2];
-        Body& b = *_contact_bodies[i * 2 + 1];
-
-        Unit v_rel_n = (a.velocity - b.velocity).Dot(contact.normal);
-        if (v_rel_n <= zero)
-            continue; // separating or still
-
-        if (a.is_static) {
-            b.velocity += contact.normal * v_rel_n;
-        } else if (b.is_static) {
-            a.velocity -= contact.normal * v_rel_n;
-        } else {
-            Unit half_v = v_rel_n / two;
-            a.velocity -= contact.normal * half_v;
-            b.velocity += contact.normal * half_v;
-        }
-    }
-}
-
-Identifier World::CreateLink() {
-    auto link = Link();
-    link.Reset();
-    return _links.insert(link);
-}
-
-Body& World::GetBody(Identifier id) {
+Body& World::GetBody(BodyId id) {
     return _bodies.get(id);
 }
 
-ShapeGroup& World::GetShapeGroup(Identifier id) {
-    return _shape_groups.get(id);
+const Body& World::GetBody(BodyId id) const {
+    return _bodies.get(id);
 }
 
-Shape& World::GetShape(Identifier id) {
+void World::SetMass(BodyId id, Unit mass) {
+    Body& body = _bodies.get(id);
+    body.inverse_mass = body.IsDynamic() ? ONE / (mass < MIN_MASS ? MIN_MASS : mass) : ZERO;
+}
+
+uint32_t World::BodyCount() const {
+    return _bodies.active_size();
+}
+
+ShapeId World::AddShape(BodyId body_id, const ShapeDef& def) {
+    if (!_bodies.contains(body_id)) {
+        return INVALID_ID;
+    }
+    Shape shape;
+    shape.type = def.type;
+    shape.center = ClampVec(def.center, MAX_SHAPE_SIZE);
+    shape.rotation = def.rotation;
+    shape.half_extents = Vec3(ClampSize(def.half_extents.x),
+                              ClampSize(def.half_extents.y),
+                              ClampSize(def.half_extents.z));
+    shape.radius = ClampSize(def.radius);
+    shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
+    shape.friction = def.friction < ZERO ? ZERO : def.friction;
+    shape.restitution = clamp(def.restitution, ZERO, ONE);
+    shape.layer = def.layer;
+    shape.mask = def.mask;
+    shape.is_trigger = def.is_trigger;
+    shape.body = body_id;
+
+    Body& body = _bodies.get(body_id);
+    shape.next_shape = body.first_shape;
+    ShapeId id = _shapes.insert(shape);
+    if (id != INVALID_ID) {
+        body.first_shape = id;
+    }
+    return id;
+}
+
+void World::RemoveShape(ShapeId id) {
+    if (!_shapes.contains(id)) {
+        return;
+    }
+    const Shape& shape = _shapes.get(id);
+    Body& body = _bodies.get(shape.body);
+    if (body.first_shape == id) {
+        body.first_shape = shape.next_shape;
+    } else {
+        ShapeId previous = body.first_shape;
+        while (_shapes.get(previous).next_shape != id) {
+            previous = _shapes.get(previous).next_shape;
+        }
+        _shapes.get(previous).next_shape = shape.next_shape;
+    }
+    _shapes.remove(id);
+
+    Vec<Contact> kept;
+    for (const Contact& contact : _contacts) {
+        if (contact.shape_a != id && contact.shape_b != id) {
+            kept.push_back(contact);
+        }
+    }
+    _contacts = kept;
+}
+
+bool World::IsValidShape(ShapeId id) const {
+    return _shapes.contains(id);
+}
+
+Shape& World::GetShape(ShapeId id) {
     return _shapes.get(id);
 }
 
-Sphere& World::GetSphere(Identifier id) {
-    return _spheres.get(id);
+const Shape& World::GetShape(ShapeId id) const {
+    return _shapes.get(id);
 }
 
-OBB& World::GetOBB(Identifier id) {
-    return _obbs.get(id);
-}
-
-Capsule& World::GetCapsule(Identifier id) {
-    return _capsules.get(id);
-}
-
-const Vec<ContactPair>& World::GetContacts() const {
+const Vec<Contact>& World::GetContacts() const {
     return _contacts;
 }
 
-void World::SetDebugDraw(DebugDraw* dd) {
-    _debug_draw = dd;
+const Vec<ContactEvent>& World::GetContactBegins() const {
+    return _begins;
 }
 
-void World::DrawDebug() const {
-    if (!_debug_draw)
-        return;
+const Vec<ContactEvent>& World::GetContactEnds() const {
+    return _ends;
+}
 
-    const uint32_t flags = _debug_draw->flags;
+const WorldDef& World::GetDef() const {
+    return _def;
+}
 
-    // AABBs
-    if (flags & DrawFlag_AABBs) {
-        for (const auto& ga : _group_aabbs) {
-            _debug_draw->DrawAABB(ga.aabb.min.AsFloat(), ga.aabb.max.AsFloat());
-        }
-    }
+void World::SetGravity(const Vec3& gravity) {
+    _def.gravity = ClampVec(gravity, MAX_SPEED);
+}
 
-    // Iterate bodies
-    const uint32_t body_count = _bodies.active_size();
-    for (uint32_t body_idx = 0; body_idx < body_count; body_idx++) {
-        Identifier body_id = _bodies.entity_id(body_idx);
-        const Body& body = _bodies.get(body_id);
+bool World::IsPlanar() const {
+    return _def.dimensions == Dimensions::Two;
+}
 
-        // Body origins
-        if (flags & DrawFlag_BodyOrigins) {
-            _debug_draw->DrawBodyOrigin(body.position.AsFloat());
-        }
+void World::Save(MemStream& stream) const {
+    stream.write_chunk(&_def.gravity, sizeof(Vec3));
+    const_cast<SparseSet<BodyId, Body>&>(_bodies).save(stream);
+    const_cast<SparseSet<ShapeId, Shape>&>(_shapes).save(stream);
+    save_vec(const_cast<Vec<Contact>&>(_contacts), stream);
+}
 
-        // Body axes
-        if (flags & DrawFlag_BodyAxes) {
-            _debug_draw->DrawBodyAxes(body.position.AsFloat(), body.rotation.AsFloat());
-        }
+void World::Load(MemStream& stream) {
+    uint32_t size = 0;
+    const uint8_t* gravity = stream.read_chunk(size);
+    std::memcpy(&_def.gravity, gravity, sizeof(Vec3));
+    _bodies.load(stream);
+    _shapes.load(stream);
+    load_vec(_contacts, stream);
+    _begins.clear();
+    _ends.clear();
+}
 
-        // Iterate shape groups
-        if (body.link_shape_groups == INVALID_ID)
+void World::Step() {
+    const Unit dt = ONE / _def.ticks_per_second;
+    IntegrateVelocities(dt);
+    FindContacts();
+    UpdateEvents();
+    SolveVelocities();
+    IntegratePositions(dt);
+    SolvePositions();
+}
+
+void World::IntegrateVelocities(Unit dt) {
+    for (Body& body : _bodies) {
+        if (!body.IsDynamic()) {
             continue;
-        const auto& group_link = _links.get(body.link_shape_groups);
-
-        for (size_t group_idx = 0; group_idx < Link::NUM_LINKS; group_idx++) {
-            Identifier group_id = group_link.children[group_idx];
-            if (group_id == INVALID_ID || !_shape_groups.contains(group_id))
-                continue;
-            const ShapeGroup& group = _shape_groups.get(group_id);
-
-            // Shapes
-            if (flags & DrawFlag_Shapes) {
-                if (group.link_shapes == INVALID_ID)
-                    continue;
-                const auto& shape_link = _links.get(group.link_shapes);
-
-                for (size_t shape_idx = 0; shape_idx < Link::NUM_LINKS; shape_idx++) {
-                    Identifier shape_id = shape_link.children[shape_idx];
-                    if (shape_id == INVALID_ID || !_shapes.contains(shape_id))
-                        continue;
-                    const Shape& shape = _shapes.get(shape_id);
-
-                    switch (shape.type) {
-                    case Shape::Sphere: {
-                        Sphere world_sphere = WorldSphere(_spheres.get(shape.shape_type_id), body);
-                        _debug_draw->DrawSphere(world_sphere.center.AsFloat(),
-                                                static_cast<float>(world_sphere.radius));
-                    } break;
-                    case Shape::OBB: {
-                        OBB world_obb = WorldOBB(_obbs.get(shape.shape_type_id), body);
-                        _debug_draw->DrawBox(world_obb.center.AsFloat(),
-                                             world_obb.half_extents.AsFloat(),
-                                             world_obb.rotation.AsFloat());
-                    } break;
-                    case Shape::Capsule: {
-                        Capsule world_capsule =
-                            WorldCapsule(_capsules.get(shape.shape_type_id), body);
-                        _debug_draw->DrawCapsule(world_capsule.start.AsFloat(),
-                                                 world_capsule.end.AsFloat(),
-                                                 static_cast<float>(world_capsule.radius));
-                    } break;
-                    default:
-                        break;
-                    }
-                }
-            }
         }
-    }
-
-    // Contacts
-    if (flags & DrawFlag_Contacts) {
-        for (uint32_t contact_idx = 0; contact_idx < _contacts.size(); contact_idx++) {
-            const ContactPair& contact = _contacts[contact_idx];
-            Vec3F point = contact.point.AsFloat();
-            _debug_draw->DrawPoint(point, 5.0f);
-
-            Vec3F normal = contact.normal.AsFloat();
-            _debug_draw->DrawLine(
-                point, Vec3F(point.x + normal.x, point.y + normal.y, point.z + normal.z));
+        body.velocity += _def.gravity * (body.gravity_scale * dt);
+        if (body.linear_damping > ZERO) {
+            Unit keep = ONE - body.linear_damping * dt;
+            body.velocity *= keep < ZERO ? ZERO : keep;
+        }
+        body.velocity = ClampVec(body.velocity, MAX_SPEED);
+        if (IsPlanar()) {
+            body.velocity.z = ZERO;
         }
     }
 }
 
-Sphere World::WorldSphere(const Sphere& local, const Body& body) const {
-    Sphere world;
-    world.center = body.rotation.TransformPoint(local.center, body.position);
-    world.radius = local.radius;
-    return world;
-}
-
-OBB World::WorldOBB(const OBB& local, const Body& body) const {
-    OBB world;
-    world.center = body.rotation.TransformPoint(local.center, body.position);
-    world.rotation = body.rotation * local.rotation;
-    world.half_extents = local.half_extents;
-    return world;
-}
-
-Capsule World::WorldCapsule(const Capsule& local, const Body& body) const {
-    Capsule world;
-    world.start = body.rotation.TransformPoint(local.start, body.position);
-    world.end = body.rotation.TransformPoint(local.end, body.position);
-    world.radius = local.radius;
-    return world;
-}
-
-static constexpr uint8_t ShapePair(uint8_t a, uint8_t b) {
-    return (a << 2) | b;
-}
-
-CollisionResult World::CollideShapes(const WorldShape& a, const WorldShape& b, bool planar) {
-    // normalize order so first.type <= second.type (OBB=1 < Sphere=2 < Capsule=3)
-    bool swapped = a.type > b.type;
-    const WorldShape& first = swapped ? b : a;
-    const WorldShape& second = swapped ? a : b;
-
-    CollisionResult result;
-    switch (ShapePair(first.type, second.type)) {
-    case ShapePair(Shape::OBB, Shape::OBB): {
-        result = Algo::CollideOBBs(first.obb, second.obb, planar);
-    } break;
-    case ShapePair(Shape::OBB, Shape::Sphere): {
-        result = Algo::CollideSphereOBB(second.sphere, first.obb);
-        swapped = !swapped;
-    } break;
-    case ShapePair(Shape::OBB, Shape::Capsule): {
-        result = Algo::CollideCapsuleOBB(second.capsule, first.obb);
-        swapped = !swapped;
-    } break;
-    case ShapePair(Shape::Sphere, Shape::Sphere): {
-        result = Algo::CollideSpheres(first.sphere, second.sphere);
-    } break;
-    case ShapePair(Shape::Sphere, Shape::Capsule): {
-        result = Algo::CollideSphereCapsule(first.sphere, second.capsule);
-    } break;
-    case ShapePair(Shape::Capsule, Shape::Capsule): {
-        result = Algo::CollideCapsules(first.capsule, second.capsule);
-    } break;
-    default:
-        return result;
-    }
-
-    if (swapped)
-        result.normal = Vec3(Unit{0}, Unit{0}, Unit{0}) - result.normal;
-    return result;
-}
-
-void World::CheckCollisions() {
-    _contacts.clear();
-    _group_aabbs.clear();
-
-    BuildGroupAABBs();
-    SortSweepOrder();
-    FindOverlappingPairs();
-
-    for (uint64_t pair : _pairs) {
-        const GroupAABB& first = _group_aabbs[uint32_t(pair >> 32)];
-        const GroupAABB& second = _group_aabbs[uint32_t(pair)];
-        NarrowphaseGroupPair(first, second);
+void World::IntegratePositions(Unit dt) {
+    for (Body& body : _bodies) {
+        if (body.type == BodyType::Static) {
+            continue;
+        }
+        body.position = ClampVec(body.position + body.velocity * dt, MAX_COORDINATE);
+        if (IsPlanar()) {
+            body.position.z = ZERO;
+        }
     }
 }
 
-void World::BuildGroupAABBs() {
+World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) const {
+    WorldShape world;
+    world.type = shape.type;
+    Vec3 center = body.rotation.TransformPoint(shape.center, body.position);
+    switch (shape.type) {
+    case ShapeType::Sphere:
+        world.sphere.center = center;
+        world.sphere.radius = shape.radius;
+        break;
+    case ShapeType::Box:
+        world.box.center = center;
+        world.box.rotation = body.rotation * shape.rotation;
+        world.box.half_extents = shape.half_extents;
+        break;
+    case ShapeType::Capsule: {
+        Vec3 axis = (body.rotation * shape.rotation).cols[1];
+        Vec3 half_segment = axis * (shape.height / Unit{2} - shape.radius);
+        world.capsule.start = center - half_segment;
+        world.capsule.end = center + half_segment;
+        world.capsule.radius = shape.radius;
+    } break;
+    }
+    return world;
+}
+
+void World::BuildProxies() {
+    _proxies.clear();
     _world_shapes.clear();
-    const uint32_t group_count = _shape_groups.active_size();
-    for (uint32_t i = 0; i < group_count; i++) {
-        Identifier group_id = _shape_groups.entity_id(i);
-        const ShapeGroup& group = _shape_groups.get(group_id);
-        const Body& body = _bodies.get(group.owner_body);
+    const uint32_t count = _shapes.active_size();
+    for (uint32_t i = 0; i < count; i++) {
+        ShapeId id = _shapes.entity_id(i);
+        const Shape& shape = _shapes.get(id);
+        const Body& body = _bodies.get(shape.body);
 
-        GroupAABB group_aabb;
-        group_aabb.group_id = group_id;
-        group_aabb.owner_body = group.owner_body;
-        group_aabb.layer = group.layer;
-        group_aabb.mask = group.mask;
-        group_aabb.is_static = body.is_static;
-        group_aabb.is_trigger = group.is_trigger;
-        group_aabb.first_shape = _world_shapes.size();
+        WorldShape world = MakeWorldShape(shape, body);
+        world.id = id;
 
-        if (group.link_shapes != INVALID_ID) {
-            const Link& link = _links.get(group.link_shapes);
-            for (size_t child = 0; child < Link::NUM_LINKS; child++) {
-                Identifier shape_id = link.children[child];
-                if (shape_id == INVALID_ID || !_shapes.contains(shape_id))
-                    continue;
-
-                const Shape& shape = _shapes.get(shape_id);
-                WorldShape world_shape;
-                world_shape.shape_id = shape_id;
-                world_shape.type = shape.type;
-                AABB shape_aabb;
-                switch (shape.type) {
-                case Shape::Sphere:
-                    world_shape.sphere = WorldSphere(_spheres.get(shape.shape_type_id), body);
-                    shape_aabb = Algo::ComputeAABB(world_shape.sphere);
-                    break;
-                case Shape::Capsule:
-                    world_shape.capsule = WorldCapsule(_capsules.get(shape.shape_type_id), body);
-                    shape_aabb = Algo::ComputeAABB(world_shape.capsule);
-                    break;
-                case Shape::OBB:
-                    world_shape.obb = WorldOBB(_obbs.get(shape.shape_type_id), body);
-                    shape_aabb = Algo::ComputeAABB(world_shape.obb);
-                    break;
-                default:
-                    continue;
-                }
-
-                group_aabb.aabb = group_aabb.shape_count == 0
-                                      ? shape_aabb
-                                      : Algo::UnionAABB(group_aabb.aabb, shape_aabb);
-                group_aabb.shape_count++;
-                _world_shapes.push_back(world_shape);
-            }
+        Proxy proxy;
+        proxy.body = shape.body;
+        proxy.shape = id;
+        proxy.layer = shape.layer;
+        proxy.mask = shape.mask;
+        proxy.world_shape = _world_shapes.size();
+        proxy.body_type = body.type;
+        proxy.is_trigger = shape.is_trigger;
+        switch (shape.type) {
+        case ShapeType::Sphere:
+            proxy.bounds = Algo::ComputeAABB(world.sphere);
+            break;
+        case ShapeType::Box:
+            proxy.bounds = Algo::ComputeAABB(world.box);
+            break;
+        case ShapeType::Capsule:
+            proxy.bounds = Algo::ComputeAABB(world.capsule);
+            break;
         }
-        _group_aabbs.push_back(group_aabb);
+        _world_shapes.push_back(world);
+        _proxies.push_back(proxy);
     }
 }
 
 void World::SortSweepOrder() {
-    const uint32_t count = _group_aabbs.size();
+    const uint32_t count = _proxies.size();
     if (_sweep_order.size() != count) {
         _sweep_order.clear();
         for (uint32_t i = 0; i < count; i++) {
@@ -654,8 +368,8 @@ void World::SortSweepOrder() {
     }
 
     auto before = [this](uint32_t a, uint32_t b) {
-        Unit min_a = _group_aabbs[a].aabb.min.x;
-        Unit min_b = _group_aabbs[b].aabb.min.x;
+        Unit min_a = _proxies[a].bounds.min.x;
+        Unit min_b = _proxies[b].bounds.min.x;
         return min_a < min_b || (min_a == min_b && a < b);
     };
 
@@ -670,59 +384,318 @@ void World::SortSweepOrder() {
     }
 }
 
-void World::FindOverlappingPairs() {
+void World::FindPairs() {
     _pairs.clear();
     const uint32_t count = _sweep_order.size();
     for (uint32_t i = 0; i < count; i++) {
-        uint32_t a = _sweep_order[i];
-        const GroupAABB& group_a = _group_aabbs[a];
+        const Proxy& a = _proxies[_sweep_order[i]];
         for (uint32_t j = i + 1; j < count; j++) {
-            uint32_t b = _sweep_order[j];
-            const GroupAABB& group_b = _group_aabbs[b];
-            if (group_a.aabb.max.x < group_b.aabb.min.x) {
+            const Proxy& b = _proxies[_sweep_order[j]];
+            if (a.bounds.max.x < b.bounds.min.x) {
                 break;
             }
-            if (group_a.owner_body == group_b.owner_body ||
-                (group_a.is_static && group_b.is_static) || (group_a.layer & group_b.mask) == 0 ||
-                (group_b.layer & group_a.mask) == 0 ||
-                !Algo::OverlapAABB(group_a.aabb, group_b.aabb)) {
+            bool can_respond = a.body_type == BodyType::Dynamic ||
+                               b.body_type == BodyType::Dynamic || a.is_trigger || b.is_trigger;
+            bool layers_match = (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
+            if (a.body == b.body || !can_respond || !layers_match ||
+                !Algo::OverlapAABB(a.bounds, b.bounds)) {
                 continue;
             }
-            uint64_t low = a < b ? a : b;
-            uint64_t high = a < b ? b : a;
-            _pairs.push_back((low << 32) | high);
+            uint64_t first = _sweep_order[i];
+            uint64_t second = _sweep_order[j];
+            bool a_first = a.shape < b.shape;
+            _pairs.push_back(PairKey(a.shape, b.shape));
+            _pair_proxies.push_back(a_first ? (first << 32) | second : (second << 32) | first);
         }
     }
-    std::sort(_pairs.begin(), _pairs.end());
 }
 
-void World::NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& group_b) {
-    for (uint32_t a = 0; a < group_a.shape_count; a++) {
-        const WorldShape& shape_a = _world_shapes[group_a.first_shape + a];
-        for (uint32_t b = 0; b < group_b.shape_count; b++) {
-            const WorldShape& shape_b = _world_shapes[group_b.first_shape + b];
+static constexpr uint8_t TypePair(ShapeType a, ShapeType b) {
+    return uint8_t(uint8_t(a) << 2 | uint8_t(b));
+}
 
-            CollisionResult result =
-                CollideShapes(shape_a, shape_b, _dimensions == Dimensions::Two);
-            if (result.hit) {
-                ContactPair contact;
-                contact.body_a = group_a.owner_body;
-                contact.body_b = group_b.owner_body;
-                contact.shape_a = shape_a.shape_id;
-                contact.shape_b = shape_b.shape_id;
-                contact.normal = result.normal;
-                contact.point = result.point;
-                contact.depth = result.depth;
-                contact.is_trigger = group_a.is_trigger || group_b.is_trigger;
-                _contacts.push_back(contact);
+CollisionResult World::Collide(const WorldShape& a, const WorldShape& b, bool planar) {
+    bool swapped = a.type > b.type;
+    const WorldShape& first = swapped ? b : a;
+    const WorldShape& second = swapped ? a : b;
+
+    CollisionResult result;
+    switch (TypePair(first.type, second.type)) {
+    case TypePair(ShapeType::Sphere, ShapeType::Sphere):
+        result = Algo::CollideSpheres(first.sphere, second.sphere);
+        break;
+    case TypePair(ShapeType::Sphere, ShapeType::Box):
+        result = Algo::CollideSphereOBB(first.sphere, second.box);
+        break;
+    case TypePair(ShapeType::Sphere, ShapeType::Capsule):
+        result = Algo::CollideSphereCapsule(first.sphere, second.capsule);
+        break;
+    case TypePair(ShapeType::Box, ShapeType::Box):
+        result = Algo::CollideOBBs(first.box, second.box, planar);
+        break;
+    case TypePair(ShapeType::Box, ShapeType::Capsule):
+        result = Algo::CollideCapsuleOBB(second.capsule, first.box);
+        swapped = !swapped;
+        break;
+    case TypePair(ShapeType::Capsule, ShapeType::Capsule):
+        result = Algo::CollideCapsules(first.capsule, second.capsule);
+        break;
+    default:
+        return result;
+    }
+
+    if (swapped) {
+        result.normal = Negate(result.normal);
+    }
+    return result;
+}
+
+void World::FindContacts() {
+    BuildProxies();
+    SortSweepOrder();
+    _pairs.clear();
+    _pair_proxies.clear();
+    FindPairs();
+
+    _pair_order.resize(_pairs.size());
+    for (uint32_t i = 0; i < _pairs.size(); i++) {
+        _pair_order[i] = i;
+    }
+    std::sort(_pair_order.begin(), _pair_order.end(), [this](uint32_t a, uint32_t b) {
+        return _pairs[a] < _pairs[b];
+    });
+
+    _previous_contacts = _contacts;
+    _contacts.clear();
+    uint32_t previous = 0;
+    for (uint32_t index : _pair_order) {
+        uint64_t proxies = _pair_proxies[index];
+        const Proxy& a = _proxies[uint32_t(proxies >> 32)];
+        const Proxy& b = _proxies[uint32_t(proxies)];
+        CollisionResult result =
+            Collide(_world_shapes[a.world_shape], _world_shapes[b.world_shape], IsPlanar());
+        if (!result.hit) {
+            continue;
+        }
+        Contact contact;
+        contact.body_a = a.body;
+        contact.body_b = b.body;
+        contact.shape_a = a.shape;
+        contact.shape_b = b.shape;
+        contact.normal = result.normal;
+        contact.point = result.point;
+        contact.depth = result.depth;
+        contact.is_trigger = a.is_trigger || b.is_trigger;
+
+        uint64_t key = _pairs[index];
+        while (previous < _previous_contacts.size() &&
+               PairKey(_previous_contacts[previous]) < key) {
+            previous++;
+        }
+        if (previous < _previous_contacts.size() && PairKey(_previous_contacts[previous]) == key) {
+            const Contact& last = _previous_contacts[previous];
+            contact.normal_impulse = last.normal_impulse;
+            contact.tangent_impulses[0] = last.tangent_impulses[0];
+            contact.tangent_impulses[1] = last.tangent_impulses[1];
+        }
+        _contacts.push_back(contact);
+    }
+}
+
+void World::UpdateEvents() {
+    _begins.clear();
+    _ends.clear();
+
+    auto event = [](const Contact& contact) {
+        ContactEvent result;
+        result.body_a = contact.body_a;
+        result.body_b = contact.body_b;
+        result.shape_a = contact.shape_a;
+        result.shape_b = contact.shape_b;
+        result.is_trigger = contact.is_trigger;
+        return result;
+    };
+
+    uint32_t now = 0;
+    uint32_t before = 0;
+    while (now < _contacts.size() || before < _previous_contacts.size()) {
+        if (before == _previous_contacts.size()) {
+            _begins.push_back(event(_contacts[now++]));
+            continue;
+        }
+        if (now == _contacts.size()) {
+            _ends.push_back(event(_previous_contacts[before++]));
+            continue;
+        }
+        uint64_t now_key = PairKey(_contacts[now]);
+        uint64_t before_key = PairKey(_previous_contacts[before]);
+        if (now_key < before_key) {
+            _begins.push_back(event(_contacts[now++]));
+        } else if (before_key < now_key) {
+            _ends.push_back(event(_previous_contacts[before++]));
+        } else {
+            now++;
+            before++;
+        }
+    }
+}
+
+void World::SolveVelocities() {
+    const uint32_t count = _contacts.size();
+    _contact_bodies.resize(size_t(count) * 2);
+    _solver_contacts.resize(count);
+
+    for (uint32_t i = 0; i < count; i++) {
+        const Contact& contact = _contacts[i];
+        SolverContact& solver = _solver_contacts[i];
+        solver = SolverContact();
+        if (contact.is_trigger) {
+            continue;
+        }
+        Body& a = _bodies.get(contact.body_a);
+        Body& b = _bodies.get(contact.body_b);
+        _contact_bodies[i * 2] = &a;
+        _contact_bodies[i * 2 + 1] = &b;
+
+        Unit inverse_mass = a.inverse_mass + b.inverse_mass;
+        if (inverse_mass == ZERO) {
+            continue;
+        }
+        const Shape& shape_a = _shapes.get(contact.shape_a);
+        const Shape& shape_b = _shapes.get(contact.shape_b);
+        solver.active = true;
+        solver.mass = ONE / inverse_mass;
+        solver.friction = sqrt(shape_a.friction * shape_b.friction);
+        solver.target = (b.position - a.position).Dot(contact.normal) + contact.depth;
+
+        Unit approach = (b.velocity - a.velocity).Dot(contact.normal);
+        Unit restitution = std::max(shape_a.restitution, shape_b.restitution);
+        if (approach < ZERO - BOUNCE_THRESHOLD) {
+            solver.bounce = ZERO - approach * restitution;
+        }
+        Tangents(contact.normal, IsPlanar(), solver.tangents[0], solver.tangents[1]);
+
+        Vec3 warm = contact.normal * contact.normal_impulse +
+                    solver.tangents[0] * contact.tangent_impulses[0] +
+                    solver.tangents[1] * contact.tangent_impulses[1];
+        a.velocity -= warm * a.inverse_mass;
+        b.velocity += warm * b.inverse_mass;
+    }
+
+    const uint8_t tangent_count = IsPlanar() ? 1 : 2;
+    for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
+        for (uint32_t i = 0; i < count; i++) {
+            SolverContact& solver = _solver_contacts[i];
+            if (!solver.active) {
+                continue;
+            }
+            Contact& contact = _contacts[i];
+            const Vec3& normal = contact.normal;
+            Body& a = *_contact_bodies[i * 2];
+            Body& b = *_contact_bodies[i * 2 + 1];
+
+            auto apply = [&](const Vec3& direction, Unit impulse) {
+                a.velocity -= direction * (impulse * a.inverse_mass);
+                b.velocity += direction * (impulse * b.inverse_mass);
+            };
+
+            Unit speed = (b.velocity - a.velocity).Dot(normal);
+            Unit impulse = (solver.bounce - speed) * solver.mass;
+            Unit total = std::max(contact.normal_impulse + impulse, ZERO);
+            apply(normal, total - contact.normal_impulse);
+            contact.normal_impulse = total;
+
+            Unit limit = solver.friction * contact.normal_impulse;
+            for (uint8_t t = 0; t < tangent_count; t++) {
+                const Vec3& tangent = solver.tangents[t];
+                Unit slide = (b.velocity - a.velocity).Dot(tangent);
+                Unit friction =
+                    clamp(contact.tangent_impulses[t] - slide * solver.mass, ZERO - limit, limit);
+                apply(tangent, friction - contact.tangent_impulses[t]);
+                contact.tangent_impulses[t] = friction;
             }
         }
     }
 }
 
-void Link::Reset() {
-    for (size_t i = 0; i < NUM_LINKS; i++) {
-        children[i] = INVALID_ID;
+void World::SolvePositions() {
+    for (uint8_t iteration = 0; iteration < _def.solver_iterations; iteration++) {
+        for (uint32_t i = 0; i < _contacts.size(); i++) {
+            const SolverContact& solver = _solver_contacts[i];
+            if (!solver.active) {
+                continue;
+            }
+            const Vec3& normal = _contacts[i].normal;
+            Body& a = *_contact_bodies[i * 2];
+            Body& b = *_contact_bodies[i * 2 + 1];
+
+            Unit depth = solver.target - (b.position - a.position).Dot(normal);
+            Unit error = depth - POSITION_SLOP;
+            if (error <= ZERO) {
+                continue;
+            }
+            Unit push = error * POSITION_CORRECTION * solver.mass;
+            a.position -= normal * (push * a.inverse_mass);
+            b.position += normal * (push * b.inverse_mass);
+        }
+    }
+}
+
+void World::SetDebugDraw(DebugDraw* debug_draw) {
+    _debug_draw = debug_draw;
+}
+
+void World::DrawDebug() const {
+    if (!_debug_draw) {
+        return;
+    }
+    const uint32_t flags = _debug_draw->flags;
+
+    for (const Body& body : _bodies) {
+        if (flags & DrawFlag_BodyOrigins) {
+            _debug_draw->DrawBodyOrigin(body.position.AsFloat());
+        }
+        if (flags & DrawFlag_BodyAxes) {
+            _debug_draw->DrawBodyAxes(body.position.AsFloat(), body.rotation.AsFloat());
+        }
+        for (ShapeId id = body.first_shape; id != INVALID_ID; id = _shapes.get(id).next_shape) {
+            WorldShape world = MakeWorldShape(_shapes.get(id), body);
+            if (flags & DrawFlag_AABBs) {
+                AABB bounds = world.type == ShapeType::Sphere ? Algo::ComputeAABB(world.sphere)
+                              : world.type == ShapeType::Box  ? Algo::ComputeAABB(world.box)
+                                                              : Algo::ComputeAABB(world.capsule);
+                _debug_draw->DrawAABB(bounds.min.AsFloat(), bounds.max.AsFloat());
+            }
+            if (!(flags & DrawFlag_Shapes)) {
+                continue;
+            }
+            switch (world.type) {
+            case ShapeType::Sphere:
+                _debug_draw->DrawSphere(world.sphere.center.AsFloat(),
+                                        static_cast<float>(world.sphere.radius));
+                break;
+            case ShapeType::Box:
+                _debug_draw->DrawBox(world.box.center.AsFloat(),
+                                     world.box.half_extents.AsFloat(),
+                                     world.box.rotation.AsFloat());
+                break;
+            case ShapeType::Capsule:
+                _debug_draw->DrawCapsule(world.capsule.start.AsFloat(),
+                                         world.capsule.end.AsFloat(),
+                                         static_cast<float>(world.capsule.radius));
+                break;
+            }
+        }
+    }
+
+    if (flags & DrawFlag_Contacts) {
+        for (const Contact& contact : _contacts) {
+            Vec3F point = contact.point.AsFloat();
+            Vec3F normal = contact.normal.AsFloat();
+            _debug_draw->DrawPoint(point, 5.0f);
+            _debug_draw->DrawLine(
+                point, Vec3F(point.x + normal.x, point.y + normal.y, point.z + normal.z));
+        }
     }
 }
 } // namespace GekkoPhysics

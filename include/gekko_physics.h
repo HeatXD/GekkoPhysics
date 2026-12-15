@@ -7,172 +7,230 @@
 #include <vector>
 
 namespace GekkoPhysics {
-using Identifier = int16_t;
 using namespace GekkoDS;
 using namespace GekkoMath;
 
-static const Identifier INVALID_ID = -1;
+using BodyId = int32_t;
+using ShapeId = int32_t;
 
-struct Shape {
-    Identifier shape_type_id = INVALID_ID;
-    enum Type : uint8_t {
-        None,
-        OBB,
-        Sphere,
-        Capsule,
-    } type = None;
-    uint8_t padding = 0;
-};
+constexpr int32_t INVALID_ID = -1;
+constexpr uint32_t ALL_LAYERS = 0xffffffffu;
 
-struct ShapeGroup {
-    Identifier owner_body = INVALID_ID;
-    Identifier link_shapes = INVALID_ID;
-    uint32_t layer = 0, mask = 0;
-    bool is_trigger = false;
-    uint8_t padding[3] = {};
-};
-
-struct Body {
-    Vec3 position;
-    Vec3 velocity;
-    Vec3 acceleration;
-
-    Mat3 rotation;
-
-    Identifier link_shape_groups = INVALID_ID;
-
-    bool is_static = false;
-    uint8_t padding[5] = {};
-};
-
-struct Link {
-    static const uint8_t NUM_LINKS = 8;
-    Identifier children[NUM_LINKS];
-    void Reset();
-};
+// Products of coordinates must fit in 47 integer bits, so the world clamps everything to these.
+constexpr int64_t MAX_COORDINATE = 1 << 20;
+constexpr int64_t MAX_SPEED = 1 << 16;
+constexpr int64_t MAX_SHAPE_SIZE = 1 << 10;
+constexpr Unit MIN_SHAPE_SIZE = Unit::from_raw_value(64);
+constexpr Unit MIN_MASS = Unit::from_raw_value(64);
 
 enum class Dimensions : uint8_t {
     Three,
     Two,
 };
 
-struct ContactPair {
-    Identifier body_a = INVALID_ID;
-    Identifier body_b = INVALID_ID;
-    Identifier shape_a = INVALID_ID;
-    Identifier shape_b = INVALID_ID;
+enum class BodyType : uint8_t {
+    Static,
+    Kinematic,
+    Dynamic,
+};
+
+enum class ShapeType : uint8_t {
+    Sphere,
+    Box,
+    Capsule,
+};
+
+struct WorldDef {
+    // In two dimensions bodies move in the xy plane and rotate only around z.
+    Dimensions dimensions = Dimensions::Three;
+    Vec3 gravity = Vec3(Unit{0}, Unit{-10}, Unit{0});
+    Unit ticks_per_second{60};
+    uint8_t solver_iterations = 8;
+};
+
+struct BodyDef {
+    BodyType type = BodyType::Dynamic;
+    Vec3 position;
+    Mat3 rotation;
+    Vec3 velocity;
+    Unit mass{1};
+    Unit gravity_scale{1};
+    Unit linear_damping{0};
+    uint64_t user_data = 0;
+};
+
+struct ShapeDef {
+    ShapeType type = ShapeType::Sphere;
+    Vec3 center;
+    Mat3 rotation;
+    // Boxes use half_extents, spheres radius, capsules radius and height (caps included) along y.
+    Vec3 half_extents = Vec3(Unit{1} / 2, Unit{1} / 2, Unit{1} / 2);
+    Unit radius = Unit{1} / 2;
+    Unit height{2};
+    uint32_t layer = 1;
+    uint32_t mask = ALL_LAYERS;
+    bool is_trigger = false;
+    Unit friction = Unit{1} / 2;
+    Unit restitution{0};
+
+    static ShapeDef Sphere(Unit radius, Vec3 center = Vec3());
+    static ShapeDef Box(Vec3 half_extents, Vec3 center = Vec3(), Mat3 rotation = Mat3());
+    static ShapeDef Capsule(Unit radius, Unit height, Vec3 center = Vec3(), Mat3 rotation = Mat3());
+};
+
+struct Body {
+    Vec3 position;
+    Vec3 velocity;
+    Mat3 rotation;
+    Unit inverse_mass{1};
+    Unit gravity_scale{1};
+    Unit linear_damping{0};
+    uint64_t user_data = 0;
+    ShapeId first_shape = INVALID_ID;
+    BodyType type = BodyType::Dynamic;
+    uint8_t padding[3] = {};
+
+    bool IsDynamic() const {
+        return type == BodyType::Dynamic;
+    }
+};
+
+struct Shape {
+    Vec3 center;
+    Mat3 rotation;
+    Vec3 half_extents;
+    Unit radius{0};
+    Unit height{0};
+    Unit friction{0};
+    Unit restitution{0};
+    BodyId body = INVALID_ID;
+    ShapeId next_shape = INVALID_ID;
+    uint32_t layer = 1;
+    uint32_t mask = ALL_LAYERS;
+    ShapeType type = ShapeType::Sphere;
+    bool is_trigger = false;
+    uint8_t padding[6] = {};
+};
+
+struct Contact {
+    BodyId body_a = INVALID_ID;
+    BodyId body_b = INVALID_ID;
+    ShapeId shape_a = INVALID_ID;
+    ShapeId shape_b = INVALID_ID;
+    // Points from a to b.
     Vec3 normal;
     Vec3 point;
-    Unit depth;
+    Unit depth{0};
+    Unit normal_impulse{0};
+    Unit tangent_impulses[2] = {Unit{0}, Unit{0}};
     bool is_trigger = false;
     uint8_t padding[7] = {};
 };
 
+struct ContactEvent {
+    BodyId body_a = INVALID_ID;
+    BodyId body_b = INVALID_ID;
+    ShapeId shape_a = INVALID_ID;
+    ShapeId shape_b = INVALID_ID;
+    bool is_trigger = false;
+    uint8_t padding[3] = {};
+};
+
 class World {
-    SparseSet<Identifier, Body> _bodies;
-    SparseSet<Identifier, ShapeGroup> _shape_groups;
-    SparseSet<Identifier, Shape> _shapes;
-
-    SparseSet<Identifier, Link> _links;
-
-    SparseSet<Identifier, OBB> _obbs;
-    SparseSet<Identifier, Sphere> _spheres;
-    SparseSet<Identifier, Capsule> _capsules;
-
-    Vec<ContactPair> _contacts;
-
-    Vec3 _origin, _up;
-    Unit _update_rate{60};
-    uint8_t _solver_iterations = 4;
-    Dimensions _dimensions = Dimensions::Three;
-
-    struct WorldShape {
-        Identifier shape_id = INVALID_ID;
-        Shape::Type type = Shape::None;
-        Sphere sphere;
-        OBB obb;
-        Capsule capsule;
-    };
-
-    struct GroupAABB {
-        Identifier group_id = INVALID_ID;
-        Identifier owner_body = INVALID_ID;
-        uint32_t layer = 0;
-        uint32_t mask = 0;
-        uint32_t first_shape = 0;
-        uint32_t shape_count = 0;
-        bool is_static = false;
-        bool is_trigger = false;
-        AABB aabb;
-    };
-
-    Vec<GroupAABB> _group_aabbs;
-    Vec<WorldShape> _world_shapes;
-    std::vector<Body*> _contact_bodies;
-    Vec<uint32_t> _sweep_order;
-    Vec<uint64_t> _pairs;
-    Vec<Unit> _contact_targets;
-
-    DebugDraw* _debug_draw = nullptr;
-
   public:
-    void SetOrientation(const Vec3& up);
-    void SetOrigin(const Vec3& origin);
+    explicit World(const WorldDef& def = WorldDef());
 
-    // Sets the expected number of iterations per second (default 60)
-    void SetUpdateRate(const Unit& rate);
-    void SetSolverIterations(uint8_t iterations);
-    // In two dimensions bodies move in the xy plane and rotate only around z.
-    void SetDimensions(Dimensions dimensions);
-    Dimensions GetDimensions() const;
+    BodyId CreateBody(const BodyDef& def);
+    void DestroyBody(BodyId id);
+    bool IsValid(BodyId id) const;
+    Body& GetBody(BodyId id);
+    const Body& GetBody(BodyId id) const;
+    // Mass only matters for dynamic bodies and must be above zero.
+    void SetMass(BodyId id, Unit mass);
+    uint32_t BodyCount() const;
 
-    Identifier CreateBody();
-    // Adds a shapegroup to a body.
-    // Currently limited to NUM_LINK shapegroups per body.
-    // And NUM_LINK shapes per shapegroup.
-    Identifier AddShapeGroup(Identifier body_id);
-    // Returns a shape containing the selected shape.
-    Identifier AddShape(Identifier shape_group_id, Shape::Type shape_type);
+    ShapeId AddShape(BodyId body, const ShapeDef& def);
+    void RemoveShape(ShapeId id);
+    bool IsValidShape(ShapeId id) const;
+    Shape& GetShape(ShapeId id);
+    const Shape& GetShape(ShapeId id) const;
 
-    Identifier AddSphere(Identifier group_id, Vec3 center, Unit radius);
-    Identifier AddOBB(Identifier group_id, Vec3 center, Vec3 half_extents, Mat3 rotation = Mat3());
-    Identifier AddCapsule(Identifier group_id, Vec3 start, Vec3 end, Unit radius);
+    void Step();
 
-    void RemoveBody(Identifier id);
-    void RemoveShapeGroup(Identifier body_id, Identifier shape_group_id);
-    void RemoveShape(Identifier shape_group_id, Identifier shape_id);
+    // Every touching pair from the last step, sorted by shape.
+    const Vec<Contact>& GetContacts() const;
+    // Pairs that started or stopped touching in the last step.
+    const Vec<ContactEvent>& GetContactBegins() const;
+    const Vec<ContactEvent>& GetContactEnds() const;
 
-    void Save(MemStream& stream);
+    void Save(MemStream& stream) const;
     void Load(MemStream& stream);
 
-    void Update();
+    const WorldDef& GetDef() const;
+    void SetGravity(const Vec3& gravity);
 
-    Body& GetBody(Identifier id);
-    ShapeGroup& GetShapeGroup(Identifier id);
-    Shape& GetShape(Identifier id);
-    Sphere& GetSphere(Identifier id);
-    OBB& GetOBB(Identifier id);
-    Capsule& GetCapsule(Identifier id);
-    const Vec<ContactPair>& GetContacts() const;
-
-    void SetDebugDraw(DebugDraw* dd);
+    void SetDebugDraw(DebugDraw* debug_draw);
     void DrawDebug() const;
 
   private:
-    // Create a link between entites.
-    Identifier CreateLink();
+    struct WorldShape {
+        ShapeId id = INVALID_ID;
+        ShapeType type = ShapeType::Sphere;
+        GekkoPhysics::Sphere sphere;
+        OBB box;
+        GekkoPhysics::Capsule capsule;
+    };
 
-    // Transform body-local shapes to world space.
-    Sphere WorldSphere(const Sphere& local, const Body& body) const;
-    OBB WorldOBB(const OBB& local, const Body& body) const;
-    Capsule WorldCapsule(const Capsule& local, const Body& body) const;
+    struct Proxy {
+        BodyId body = INVALID_ID;
+        ShapeId shape = INVALID_ID;
+        uint32_t layer = 0;
+        uint32_t mask = 0;
+        uint32_t world_shape = 0;
+        BodyType body_type = BodyType::Static;
+        bool is_trigger = false;
+        AABB bounds;
+    };
 
-    void CheckCollisions();
-    void ResolveCollisions();
-    void BuildGroupAABBs();
+    struct SolverContact {
+        bool active = false;
+        Unit mass{0};
+        Unit friction{0};
+        Unit target{0};
+        Unit bounce{0};
+        Vec3 tangents[2];
+    };
+
+    WorldDef _def;
+    SparseSet<BodyId, Body> _bodies;
+    SparseSet<ShapeId, Shape> _shapes;
+    Vec<Contact> _contacts;
+    Vec<ContactEvent> _begins;
+    Vec<ContactEvent> _ends;
+
+    Vec<Proxy> _proxies;
+    Vec<WorldShape> _world_shapes;
+    Vec<uint32_t> _sweep_order;
+    Vec<uint64_t> _pairs;
+    Vec<uint64_t> _pair_proxies;
+    std::vector<uint32_t> _pair_order;
+    Vec<Contact> _previous_contacts;
+    std::vector<SolverContact> _solver_contacts;
+    std::vector<Body*> _contact_bodies;
+
+    DebugDraw* _debug_draw = nullptr;
+
+    bool IsPlanar() const;
+    WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;
+    void BuildProxies();
     void SortSweepOrder();
-    void FindOverlappingPairs();
-    void NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& group_b);
-    static CollisionResult CollideShapes(const WorldShape& a, const WorldShape& b, bool planar);
+    void FindPairs();
+    void FindContacts();
+    void UpdateEvents();
+    void IntegrateVelocities(Unit dt);
+    void SolveVelocities();
+    void IntegratePositions(Unit dt);
+    void SolvePositions();
+    static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
 };
 } // namespace GekkoPhysics

@@ -17,9 +17,9 @@ struct Expected {
 };
 
 const Expected EXPECTED[] = {
-    {SceneKind::Spheres2D, 0x066491f41b0a06a9ull, 0x2cf74e9059a5a7c0ull},
-    {SceneKind::Boxes2D, 0x9c1bb3c13086b3dfull, 0x75d163c6e890f4b0ull},
-    {SceneKind::Mixed3D, 0xa4a78847f56a8937ull, 0xfd35ea46c712b505ull},
+    {SceneKind::Spheres2D, 0xdf5c12a6390e4227ull, 0xaeaec3f317ec0feeull},
+    {SceneKind::Boxes2D, 0xedac32883ed400e3ull, 0x645785d6003d6d71ull},
+    {SceneKind::Mixed3D, 0xba4040ac7993613eull, 0x27809de868d54c90ull},
 };
 
 } // namespace
@@ -29,7 +29,7 @@ TEST_CASE("simulation gives the same result on every platform") {
         Scene scene;
         Build(scene, expected.kind, 100);
         for (int tick = 0; tick < TICKS; tick++) {
-            scene.world.Update();
+            scene.world.Step();
         }
         CHECK(HashBodies(scene) == expected.bodies);
         CHECK(HashState(scene.world) == expected.state);
@@ -40,12 +40,12 @@ TEST_CASE("identical worlds save identical bytes") {
     for (const Expected& expected : EXPECTED) {
         Scene first;
         Build(first, expected.kind, 100);
-        first.world.Update();
+        first.world.Step();
 
         DirtyHeap();
         Scene second;
         Build(second, expected.kind, 100);
-        second.world.Update();
+        second.world.Step();
 
         CHECK(Save(first.world) == Save(second.world));
     }
@@ -59,14 +59,14 @@ TEST_CASE("rolling back and resimulating matches the straight run") {
         std::vector<std::vector<uint8_t>> history;
         for (int tick = 0; tick < TICKS; tick++) {
             history.push_back(Save(scene.world));
-            scene.world.Update();
+            scene.world.Step();
             if (tick < rollback) {
                 continue;
             }
             Load(scene.world, history[tick - rollback + 1]);
             for (int replay = tick - rollback + 1; replay <= tick; replay++) {
                 history[replay] = Save(scene.world);
-                scene.world.Update();
+                scene.world.Step();
             }
         }
         CHECK(HashBodies(scene) == expected.bodies);
