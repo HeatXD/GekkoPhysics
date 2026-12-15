@@ -178,7 +178,7 @@ CollisionResult Algo::CollideSpheres(const Sphere& a, const Sphere& b) {
         result.normal = Vec3(Unit{0}, Unit{1}, Unit{0});
         result.point = a.center;
     } else {
-        result.normal = normalize(between_centers);
+        result.normal = DivideByLength(between_centers, distance);
         // midpoint between the two surface points
         Vec3 surface_a = a.center + result.normal * a.radius;
         Vec3 surface_b = b.center - result.normal * b.radius;
@@ -258,7 +258,7 @@ CollisionResult Algo::CollideSphereOBB(const Sphere& a, const OBB& b) {
         result.normal = Vec3(Unit{0}, Unit{1}, Unit{0});
         result.point = closest;
     } else {
-        result.normal = normalize(sphere_to_closest);
+        result.normal = DivideByLength(sphere_to_closest, distance);
         // midpoint between sphere surface and closest point on OBB
         Vec3 surface_a = a.center + result.normal * a.radius;
         result.point = (surface_a + closest) / Unit{2};

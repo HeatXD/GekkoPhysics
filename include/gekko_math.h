@@ -349,7 +349,8 @@ inline Unit length(const Vec3& vector) {
 }
 
 inline Vec3 DivideByLength(const Vec3& v, Unit len) {
-    const Wide inverse = (Wide(1) << 48) / Wide(len.raw_value());
+    const Wide inverse = len.raw_value() > 0 ? Wide((int64_t(1) << 48) / len.raw_value())
+                                             : (Wide(1) << 48) / Wide(len.raw_value());
     const Wide half = Wide(1) << 31;
     auto scale = [&](Unit component) {
         return Unit::from_raw_value(int64_t((Wide(component.raw_value()) * inverse + half) >> 32));
