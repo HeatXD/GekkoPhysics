@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iostream>
@@ -7,6 +8,14 @@
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define GEKKO_FORCE_INLINE __forceinline
+#define GEKKO_NO_INLINE __declspec(noinline)
+#else
+#define GEKKO_FORCE_INLINE inline __attribute__((always_inline))
+#define GEKKO_NO_INLINE __attribute__((noinline))
+#endif
 
 namespace GekkoDS {
 // fw declare types
@@ -24,9 +33,12 @@ template <typename T> class Vec {
     uint32_t _size = 0, _capacity = 0;
 
     void ensure_capacity(uint32_t min_capacity) {
-        if (min_capacity <= _capacity)
-            return;
+        if (min_capacity > _capacity) {
+            grow(min_capacity);
+        }
+    }
 
+    void grow(uint32_t min_capacity) {
         uint32_t new_capacity = _capacity ? _capacity : 8;
         while (new_capacity < min_capacity) {
             new_capacity *= 2;
@@ -110,6 +122,12 @@ template <typename T> class Vec {
         ensure_capacity(_size + count);
         std::memcpy(_data + _size, values, count * sizeof(T));
         _size += count;
+    }
+
+    // New elements are left uninitialized.
+    void resize(uint32_t size) {
+        ensure_capacity(size);
+        _size = size;
     }
 
     void pop_back() {
@@ -275,22 +293,45 @@ class MemStream {
     }
 };
 
-// Writes integers as variable-length bytes so small and zero values take one byte.
+// Writes integers as variable-length bytes so small and zero values take one byte. The output is
+// complete once the writer is destroyed.
 class StateWriter {
+    static constexpr uint32_t MAX_VALUE_BYTES = 10;
+
     Vec<uint8_t>& _out;
+    uint8_t* _cursor;
+    uint8_t* _limit;
 
-  public:
-    explicit StateWriter(Vec<uint8_t>& out) : _out(out) {}
-
-    void Write(uint64_t value) {
-        while (value >= 0x80) {
-            _out.push_back(uint8_t(value) | 0x80);
-            value >>= 7;
-        }
-        _out.push_back(uint8_t(value));
+    GEKKO_NO_INLINE void Grow() {
+        const uint32_t used = uint32_t(_cursor - _out.data());
+        _out.resize(used * 2 + 64);
+        _cursor = _out.data() + used;
+        _limit = _out.data() + _out.size() - MAX_VALUE_BYTES;
     }
 
-    void WriteSigned(int64_t value) {
+  public:
+    explicit StateWriter(Vec<uint8_t>& out)
+        : _out(out), _cursor(out.data() + out.size()), _limit(_cursor) {}
+
+    StateWriter(const StateWriter&) = delete;
+    StateWriter& operator=(const StateWriter&) = delete;
+
+    ~StateWriter() {
+        _out.resize(uint32_t(_cursor - _out.data()));
+    }
+
+    GEKKO_FORCE_INLINE void Write(uint64_t value) {
+        if (_cursor >= _limit) {
+            Grow();
+        }
+        while (value >= 0x80) {
+            *_cursor++ = uint8_t(value) | 0x80;
+            value >>= 7;
+        }
+        *_cursor++ = uint8_t(value);
+    }
+
+    GEKKO_FORCE_INLINE void WriteSigned(int64_t value) {
         Write((uint64_t(value) << 1) ^ uint64_t(value >> 63));
     }
 };
@@ -302,34 +343,37 @@ class StateReader {
     size_t _offset = 0;
     bool _failed = false;
 
+    GEKKO_NO_INLINE uint64_t Fail() {
+        _failed = true;
+        return 0;
+    }
+
   public:
     StateReader(const uint8_t* data, size_t size) : _data(data), _size(size) {}
 
-    uint64_t Read() {
+    GEKKO_FORCE_INLINE uint64_t Read() {
         uint64_t value = 0;
         for (uint32_t shift = 0; shift < 64; shift += 7) {
             if (_offset >= _size) {
-                _failed = true;
-                return 0;
+                return Fail();
             }
-            uint8_t byte = _data[_offset++];
+            const uint8_t byte = _data[_offset++];
             value |= uint64_t(byte & 0x7f) << shift;
             if (!(byte & 0x80)) {
                 return value;
             }
         }
-        _failed = true;
-        return 0;
+        return Fail();
     }
 
-    int64_t ReadSigned() {
+    GEKKO_FORCE_INLINE int64_t ReadSigned() {
         uint64_t value = Read();
         return int64_t(value >> 1) ^ -int64_t(value & 1);
     }
 
     // Reads a count and fails when it is above limit, so corrupt data cannot allocate without
     // bound.
-    uint32_t ReadCount(uint32_t limit) {
+    GEKKO_FORCE_INLINE uint32_t ReadCount(uint32_t limit) {
         uint64_t count = Read();
         if (count > limit) {
             _failed = true;
@@ -554,19 +598,20 @@ template <typename Q, typename T> class SparseSet {
         if (reader.Failed() || active > count) {
             return false;
         }
-        for (uint32_t i = 0; i < uint32_t(_next_id); i++) {
-            _sparse.push_back(INVALID_ID);
-        }
+        _sparse.resize(uint32_t(_next_id));
+        std::fill(_sparse.begin(), _sparse.end(), INVALID_ID);
+        _entities.resize(count);
+        _dense.resize(count);
         for (uint32_t i = 0; i < count; i++) {
             const uint64_t id = reader.Read();
-            T value{};
+            T& value = _dense[i];
+            value = T{};
             decode(reader, value);
             if (reader.Failed() || id >= uint64_t(_next_id) || _sparse[Q(id)] != INVALID_ID) {
                 return false;
             }
             _sparse[Q(id)] = Q(i);
-            _entities.push_back(Q(id));
-            _dense.push_back(value);
+            _entities[i] = Q(id);
         }
         for (Q id : _free_ids) {
             if (_sparse[id] != INVALID_ID) {
