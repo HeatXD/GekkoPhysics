@@ -133,9 +133,8 @@ void WriteGroup(StateWriter& writer, const ShapeGroup& group) {
     WriteId(writer, group.next_group);
     WriteId(writer, group.first_shape);
     writer.Write(group.layer);
-    writer.Write(group.mask);
-    writer.Write(group.is_trigger ? 1 : 0);
-    writer.Write(group.enabled ? 1 : 0);
+    writer.Write(ALL_LAYERS ^ group.mask);
+    writer.Write((group.is_trigger ? 1 : 0) | (group.enabled ? 2 : 0));
 }
 
 void ReadGroup(StateReader& reader, ShapeGroup& group) {
@@ -143,9 +142,10 @@ void ReadGroup(StateReader& reader, ShapeGroup& group) {
     group.next_group = ReadId(reader);
     group.first_shape = ReadId(reader);
     group.layer = reader.ReadCount(UINT32_MAX);
-    group.mask = reader.ReadCount(UINT32_MAX);
-    group.is_trigger = reader.ReadCount(1) != 0;
-    group.enabled = reader.ReadCount(1) != 0;
+    group.mask = ALL_LAYERS ^ reader.ReadCount(UINT32_MAX);
+    const uint32_t flags = reader.ReadCount(3);
+    group.is_trigger = (flags & 1) != 0;
+    group.enabled = (flags & 2) != 0;
 }
 
 void WriteShape(StateWriter& writer, const Shape& shape) {
