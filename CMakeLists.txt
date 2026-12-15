@@ -35,6 +35,9 @@ if(GEKKOPHYSICS_BUILD_TESTS)
     enable_testing()
     add_executable(GekkoPhysicsTests
         tests/main.cpp
+        tests/gekko_algo_aabb_tests.cpp
+        tests/gekko_algo_obb_pair_tests.cpp
+        tests/gekko_algo_obb_tests.cpp
         tests/gekko_algo_tests.cpp
         tests/gekko_api_tests.cpp
         tests/gekko_character_tests.cpp
