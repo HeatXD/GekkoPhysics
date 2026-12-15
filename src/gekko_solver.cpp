@@ -8,6 +8,7 @@ const Unit HALF = ONE / Unit{2};
 const Unit POSITION_SLOP = Unit{1} / Unit{100};
 const Unit POSITION_CORRECTION = Unit{1} / Unit{5};
 const Unit BOUNCE_THRESHOLD{1};
+const Unit MAX_IMPULSE{MAX_SPEED};
 
 void Tangents(const Vec3& normal, bool planar, Vec3& first, Vec3& second) {
     if (planar) {
@@ -164,11 +165,11 @@ void World::SolveVelocities() {
 
                 Unit speed = (b - a).Dot(solver->normal);
                 Unit impulse = (solver->bounce - speed) * solver->mass;
-                Unit total = std::max(solver->normal_impulse + impulse, ZERO);
+                Unit total = clamp(solver->normal_impulse + impulse, ZERO, MAX_IMPULSE);
                 apply(solver->normal, total - solver->normal_impulse);
                 solver->normal_impulse = total;
 
-                Unit limit = solver->friction * solver->normal_impulse;
+                Unit limit = std::min(solver->friction * solver->normal_impulse, MAX_IMPULSE);
                 for (uint8_t t = 0; t < tangent_count; t++) {
                     const Vec3& tangent = solver->tangents[t];
                     Unit slide = (b - a).Dot(tangent);

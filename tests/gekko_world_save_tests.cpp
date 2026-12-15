@@ -17,6 +17,35 @@ TEST_SUITE("World save and load") {
         CHECK(SameContacts(copy.GetContacts(), scene.world.GetContacts()));
     }
 
+    TEST_CASE("a crate crushed between kinematic bodies resimulates the same after loading") {
+        World world = MakeWeightlessWorld();
+        BodyId crate = AddBody(world, BodyType::Dynamic, Vec3(), Cube());
+        for (int side : {-1, 1}) {
+            BodyDef def;
+            def.type = BodyType::Kinematic;
+            def.manual = true;
+            def.position = V(Fraction(side * 9, 10), Unit{0});
+            def.velocity = V(Unit{side < 0 ? 240 : 0}, Unit{0});
+            world.AddShape(world.CreateBody(def), Cube());
+        }
+        Run(world, 60);
+        REQUIRE(world.GetContacts().size() == 2);
+
+        std::vector<uint8_t> saved = TestScenes::Save(world);
+        World copy = MakeWeightlessWorld();
+        TestScenes::Load(copy, saved);
+        CHECK(TestScenes::Save(copy) == saved);
+        for (const Contact& contact : world.GetContacts()) {
+            CHECK(abs(contact.normal_impulse) <= Unit{MAX_SPEED});
+            CHECK(abs(contact.tangent_impulses[0]) <= Unit{MAX_SPEED});
+        }
+
+        world.Step();
+        copy.Step();
+        CHECK(TestScenes::Save(copy) == TestScenes::Save(world));
+        CHECK(copy.GetBody(crate).position == world.GetBody(crate).position);
+    }
+
     TEST_CASE("the gravity is saved") {
         World world = MakeWorld();
         world.SetGravity(V(Unit{3}, Unit{4}, Unit{5}));
