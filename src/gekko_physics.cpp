@@ -103,6 +103,9 @@ void WriteBody(StateWriter& writer, const Body& body) {
     writer.Write(body.user_data);
     WriteId(writer, body.first_shape);
     writer.Write(uint64_t(body.type));
+    writer.Write(body.can_sleep ? 1 : 0);
+    writer.Write(body.is_sleeping ? 1 : 0);
+    writer.Write(body.still_ticks);
 }
 
 void ReadBody(StateReader& reader, Body& body) {
@@ -115,6 +118,9 @@ void ReadBody(StateReader& reader, Body& body) {
     body.user_data = reader.Read();
     body.first_shape = ReadId(reader);
     body.type = ReadEnum(reader, BodyType::Dynamic);
+    body.can_sleep = reader.ReadCount(1) != 0;
+    body.is_sleeping = reader.ReadCount(1) != 0;
+    body.still_ticks = uint8_t(reader.ReadCount(SLEEP_TICKS));
 }
 
 void WriteShape(StateWriter& writer, const Shape& shape) {
@@ -139,7 +145,7 @@ void ReadShape(StateReader& reader, Shape& shape) {
     Vec3 half_extents = ReadVec3(reader);
     shape.half_extents =
         Vec3(ClampSize(half_extents.x), ClampSize(half_extents.y), ClampSize(half_extents.z));
-    shape.radius = ClampSize(ReadUnit(reader));
+    shape.radius = clamp(ReadUnit(reader), MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE / 2});
     shape.height = clamp(ReadUnit(reader), shape.radius * 2, Unit{MAX_SHAPE_SIZE});
     shape.friction = clamp(ReadUnit(reader), ZERO, Unit{MAX_SHAPE_SIZE});
     shape.restitution = clamp(ReadUnit(reader), ZERO, ONE);
@@ -208,6 +214,16 @@ bool IsConsistent(const SparseSet<BodyId, Body>& bodies,
     return true;
 }
 
+ContactEvent MakeEvent(const Contact& contact) {
+    ContactEvent event;
+    event.body_a = contact.body_a;
+    event.body_b = contact.body_b;
+    event.shape_a = contact.shape_a;
+    event.shape_b = contact.shape_b;
+    event.is_trigger = contact.is_trigger;
+    return event;
+}
+
 uint64_t PairKey(const Contact& contact) {
     return PairKey(contact.shape_a, contact.shape_b);
 }
@@ -270,6 +286,7 @@ BodyId World::CreateBody(const BodyDef& def) {
     body.gravity_scale = def.gravity_scale;
     body.linear_damping = def.linear_damping < ZERO ? ZERO : def.linear_damping;
     body.user_data = def.user_data;
+    body.can_sleep = def.can_sleep;
     if (IsPlanar()) {
         body.position.z = ZERO;
         body.velocity.z = ZERO;
@@ -285,6 +302,7 @@ void World::DestroyBody(BodyId id) {
     if (!_bodies.contains(id)) {
         return;
     }
+    WakeTouching(id);
     ShapeId shape = _bodies.get(id).first_shape;
     while (shape != INVALID_ID) {
         ShapeId next = _shapes.get(shape).next_shape;
@@ -293,9 +311,16 @@ void World::DestroyBody(BodyId id) {
     }
     _bodies.remove(id);
 
+    DropContacts(
+        [id](const Contact& contact) { return contact.body_a == id || contact.body_b == id; });
+}
+
+template <typename Match> void World::DropContacts(Match match) {
     Vec<Contact> kept;
     for (const Contact& contact : _contacts) {
-        if (contact.body_a != id && contact.body_b != id) {
+        if (match(contact)) {
+            _pending_ends.push_back(MakeEvent(contact));
+        } else {
             kept.push_back(contact);
         }
     }
@@ -315,8 +340,30 @@ const Body& World::GetBody(BodyId id) const {
 }
 
 void World::SetMass(BodyId id, Unit mass) {
+    if (!_bodies.contains(id)) {
+        return;
+    }
     Body& body = _bodies.get(id);
     body.inverse_mass = body.IsDynamic() ? ONE / (mass < MIN_MASS ? MIN_MASS : mass) : ZERO;
+}
+
+void World::WakeBody(BodyId id) {
+    if (_bodies.contains(id)) {
+        Body& body = _bodies.get(id);
+        body.is_sleeping = false;
+        body.still_ticks = 0;
+    }
+}
+
+void World::WakeTouching(BodyId id) {
+    WakeBody(id);
+    for (const Contact& contact : _contacts) {
+        if (contact.body_a == id) {
+            WakeBody(contact.body_b);
+        } else if (contact.body_b == id) {
+            WakeBody(contact.body_a);
+        }
+    }
 }
 
 uint32_t World::BodyCount() const {
@@ -334,7 +381,9 @@ ShapeId World::AddShape(BodyId body_id, const ShapeDef& def) {
     shape.half_extents = Vec3(ClampSize(def.half_extents.x),
                               ClampSize(def.half_extents.y),
                               ClampSize(def.half_extents.z));
-    shape.radius = ClampSize(def.radius);
+    shape.radius = def.type == ShapeType::Capsule
+                       ? clamp(ClampSize(def.radius), MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE / 2})
+                       : ClampSize(def.radius);
     shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
     shape.friction = def.friction < ZERO ? ZERO : def.friction;
     shape.restitution = clamp(def.restitution, ZERO, ONE);
@@ -343,6 +392,7 @@ ShapeId World::AddShape(BodyId body_id, const ShapeDef& def) {
     shape.is_trigger = def.is_trigger;
     shape.body = body_id;
 
+    WakeTouching(body_id);
     Body& body = _bodies.get(body_id);
     shape.next_shape = body.first_shape;
     ShapeId id = _shapes.insert(shape);
@@ -356,6 +406,7 @@ void World::RemoveShape(ShapeId id) {
     if (!_shapes.contains(id)) {
         return;
     }
+    WakeTouching(_shapes.get(id).body);
     const Shape& shape = _shapes.get(id);
     Body& body = _bodies.get(shape.body);
     if (body.first_shape == id) {
@@ -369,13 +420,8 @@ void World::RemoveShape(ShapeId id) {
     }
     _shapes.remove(id);
 
-    Vec<Contact> kept;
-    for (const Contact& contact : _contacts) {
-        if (contact.shape_a != id && contact.shape_b != id) {
-            kept.push_back(contact);
-        }
-    }
-    _contacts = kept;
+    DropContacts(
+        [id](const Contact& contact) { return contact.shape_a == id || contact.shape_b == id; });
 }
 
 bool World::IsValidShape(ShapeId id) const {
@@ -424,6 +470,14 @@ void World::Save(Vec<uint8_t>& out) const {
     for (const Contact& contact : _contacts) {
         WriteContact(writer, contact);
     }
+    writer.Write(_pending_ends.size());
+    for (const ContactEvent& event : _pending_ends) {
+        WriteId(writer, event.body_a);
+        WriteId(writer, event.body_b);
+        WriteId(writer, event.shape_a);
+        WriteId(writer, event.shape_b);
+        writer.Write(event.is_trigger ? 1 : 0);
+    }
 }
 
 bool World::Load(const uint8_t* data, size_t size) {
@@ -442,6 +496,17 @@ bool World::Load(const uint8_t* data, size_t size) {
     for (uint32_t i = 0; i < contact_count && !reader.Failed(); i++) {
         contacts.push_back(ReadContact(reader));
     }
+    Vec<ContactEvent> pending_ends;
+    const uint32_t pending_count = reader.ReadCount(MAX_SAVED_CONTACTS);
+    for (uint32_t i = 0; i < pending_count && !reader.Failed(); i++) {
+        ContactEvent event;
+        event.body_a = ReadId(reader);
+        event.body_b = ReadId(reader);
+        event.shape_a = ReadId(reader);
+        event.shape_b = ReadId(reader);
+        event.is_trigger = reader.ReadCount(1) != 0;
+        pending_ends.push_back(event);
+    }
     if (reader.Failed() || !reader.AtEnd() || !IsConsistent(bodies, shapes, contacts)) {
         return false;
     }
@@ -450,6 +515,7 @@ bool World::Load(const uint8_t* data, size_t size) {
     _bodies = bodies;
     _shapes = shapes;
     _contacts = contacts;
+    _pending_ends = pending_ends;
     _begins.clear();
     _ends.clear();
     return true;
@@ -475,17 +541,85 @@ uint64_t World::Checksum() const {
 
 void World::Step() {
     const Unit dt = ONE / _def.ticks_per_second;
+    _wake_speed = length(_def.gravity) * dt + SLEEP_SPEED;
     IntegrateVelocities(dt);
     FindContacts();
     UpdateEvents();
     SolveVelocities();
     IntegratePositions(dt);
     SolvePositions();
+    UpdateSleep();
+}
+
+void World::UpdateSleep() {
+    uint32_t id_count = 0;
+    for (uint32_t i = 0; i < _bodies.active_size(); i++) {
+        id_count = std::max(id_count, uint32_t(_bodies.entity_id(i)) + 1);
+    }
+    _island_parents.resize(id_count);
+    _island_still_ticks.assign(id_count, SLEEP_TICKS);
+
+    for (uint32_t i = 0; i < _bodies.active_size(); i++) {
+        BodyId id = _bodies.entity_id(i);
+        Body& body = _bodies.get(id);
+        _island_parents[id] = id;
+        if (!body.IsDynamic() || body.is_sleeping) {
+            continue;
+        }
+        bool still =
+            body.can_sleep && body.velocity.Dot(body.velocity) <= SLEEP_SPEED * SLEEP_SPEED;
+        body.still_ticks = still ? std::min<uint8_t>(body.still_ticks + 1, SLEEP_TICKS) : 0;
+    }
+
+    auto root = [this](int32_t id) {
+        while (_island_parents[id] != id) {
+            _island_parents[id] = _island_parents[_island_parents[id]];
+            id = _island_parents[id];
+        }
+        return id;
+    };
+
+    for (const Contact& contact : _contacts) {
+        if (contact.is_trigger || !_bodies.get(contact.body_a).IsDynamic() ||
+            !_bodies.get(contact.body_b).IsDynamic()) {
+            continue;
+        }
+        int32_t a = root(contact.body_a);
+        int32_t b = root(contact.body_b);
+        if (a != b) {
+            _island_parents[std::max(a, b)] = std::min(a, b);
+        }
+    }
+
+    for (uint32_t i = 0; i < _bodies.active_size(); i++) {
+        BodyId id = _bodies.entity_id(i);
+        const Body& body = _bodies.get(id);
+        if (body.IsDynamic()) {
+            uint8_t& island = _island_still_ticks[root(id)];
+            island = std::min(island, body.still_ticks);
+        }
+    }
+
+    for (uint32_t i = 0; i < _bodies.active_size(); i++) {
+        BodyId id = _bodies.entity_id(i);
+        Body& body = _bodies.get(id);
+        if (!body.IsDynamic()) {
+            continue;
+        }
+        bool sleep = _island_still_ticks[root(id)] >= SLEEP_TICKS;
+        if (sleep && !body.is_sleeping) {
+            body.velocity = Vec3();
+        }
+        if (!sleep && body.is_sleeping) {
+            body.still_ticks = 0;
+        }
+        body.is_sleeping = sleep;
+    }
 }
 
 void World::IntegrateVelocities(Unit dt) {
     for (Body& body : _bodies) {
-        if (!body.IsDynamic()) {
+        if (!body.IsAwakeDynamic()) {
             continue;
         }
         body.velocity += _def.gravity * (body.gravity_scale * dt);
@@ -502,9 +636,10 @@ void World::IntegrateVelocities(Unit dt) {
 
 void World::IntegratePositions(Unit dt) {
     for (Body& body : _bodies) {
-        if (body.type == BodyType::Static) {
+        if (body.type == BodyType::Static || body.IsSleeping()) {
             continue;
         }
+        body.velocity = ClampVec(body.velocity, MAX_SPEED);
         body.position = ClampVec(body.position + body.velocity * dt, MAX_COORDINATE);
         if (IsPlanar()) {
             body.position.z = ZERO;
@@ -556,6 +691,7 @@ void World::BuildProxies() {
         proxy.mask = shape.mask;
         proxy.world_shape = _world_shapes.size();
         proxy.body_type = body.type;
+        proxy.is_awake = body.IsAwakeDynamic() || body.type == BodyType::Kinematic;
         proxy.is_trigger = shape.is_trigger;
         switch (shape.type) {
         case ShapeType::Sphere:
@@ -684,9 +820,26 @@ void World::FindContacts() {
     _contacts.clear();
     uint32_t previous = 0;
     for (uint32_t index : _pair_order) {
+        uint64_t key = _pairs[index];
+        while (previous < _previous_contacts.size() &&
+               PairKey(_previous_contacts[previous]) < key) {
+            previous++;
+        }
+        const Contact* last =
+            previous < _previous_contacts.size() && PairKey(_previous_contacts[previous]) == key
+                ? &_previous_contacts[previous]
+                : nullptr;
+
         uint64_t proxies = _pair_proxies[index];
         const Proxy& a = _proxies[uint32_t(proxies >> 32)];
         const Proxy& b = _proxies[uint32_t(proxies)];
+        if (!a.is_awake && !b.is_awake) {
+            if (last) {
+                _contacts.push_back(*last);
+            }
+            continue;
+        }
+
         CollisionResult result =
             Collide(_world_shapes[a.world_shape], _world_shapes[b.world_shape], IsPlanar());
         if (!result.hit) {
@@ -701,17 +854,19 @@ void World::FindContacts() {
         contact.point = result.point;
         contact.depth = result.depth;
         contact.is_trigger = a.is_trigger || b.is_trigger;
-
-        uint64_t key = _pairs[index];
-        while (previous < _previous_contacts.size() &&
-               PairKey(_previous_contacts[previous]) < key) {
-            previous++;
+        if (last) {
+            contact.normal_impulse = last->normal_impulse;
+            contact.tangent_impulses[0] = last->tangent_impulses[0];
+            contact.tangent_impulses[1] = last->tangent_impulses[1];
         }
-        if (previous < _previous_contacts.size() && PairKey(_previous_contacts[previous]) == key) {
-            const Contact& last = _previous_contacts[previous];
-            contact.normal_impulse = last.normal_impulse;
-            contact.tangent_impulses[0] = last.tangent_impulses[0];
-            contact.tangent_impulses[1] = last.tangent_impulses[1];
+        if (!contact.is_trigger && a.is_awake != b.is_awake) {
+            Body& body_a = _bodies.get(a.body);
+            Body& body_b = _bodies.get(b.body);
+            Vec3 relative = body_b.velocity - body_a.velocity;
+            if ((body_a.IsSleeping() || body_b.IsSleeping()) &&
+                relative.Dot(relative) > _wake_speed * _wake_speed) {
+                WakeBody(body_a.IsSleeping() ? a.body : b.body);
+            }
         }
         _contacts.push_back(contact);
     }
@@ -719,17 +874,9 @@ void World::FindContacts() {
 
 void World::UpdateEvents() {
     _begins.clear();
-    _ends.clear();
-
-    auto event = [](const Contact& contact) {
-        ContactEvent result;
-        result.body_a = contact.body_a;
-        result.body_b = contact.body_b;
-        result.shape_a = contact.shape_a;
-        result.shape_b = contact.shape_b;
-        result.is_trigger = contact.is_trigger;
-        return result;
-    };
+    _ends = _pending_ends;
+    _pending_ends.clear();
+    auto event = MakeEvent;
 
     uint32_t now = 0;
     uint32_t before = 0;
@@ -772,7 +919,9 @@ void World::SolveVelocities() {
         _contact_bodies[i * 2] = &a;
         _contact_bodies[i * 2 + 1] = &b;
 
-        Unit inverse_mass = a.inverse_mass + b.inverse_mass;
+        solver.inverse_mass_a = a.IsSleeping() ? ZERO : a.inverse_mass;
+        solver.inverse_mass_b = b.IsSleeping() ? ZERO : b.inverse_mass;
+        Unit inverse_mass = solver.inverse_mass_a + solver.inverse_mass_b;
         if (inverse_mass == ZERO) {
             continue;
         }
@@ -793,8 +942,8 @@ void World::SolveVelocities() {
         Vec3 warm = contact.normal * contact.normal_impulse +
                     solver.tangents[0] * contact.tangent_impulses[0] +
                     solver.tangents[1] * contact.tangent_impulses[1];
-        a.velocity -= warm * a.inverse_mass;
-        b.velocity += warm * b.inverse_mass;
+        a.velocity -= warm * solver.inverse_mass_a;
+        b.velocity += warm * solver.inverse_mass_b;
     }
 
     const uint8_t tangent_count = IsPlanar() ? 1 : 2;
@@ -810,8 +959,8 @@ void World::SolveVelocities() {
             Body& b = *_contact_bodies[i * 2 + 1];
 
             auto apply = [&](const Vec3& direction, Unit impulse) {
-                a.velocity -= direction * (impulse * a.inverse_mass);
-                b.velocity += direction * (impulse * b.inverse_mass);
+                a.velocity -= direction * (impulse * solver.inverse_mass_a);
+                b.velocity += direction * (impulse * solver.inverse_mass_b);
             };
 
             Unit speed = (b.velocity - a.velocity).Dot(normal);
@@ -850,8 +999,13 @@ void World::SolvePositions() {
                 continue;
             }
             Unit push = error * POSITION_CORRECTION * solver.mass;
-            a.position -= normal * (push * a.inverse_mass);
-            b.position += normal * (push * b.inverse_mass);
+            a.position -= normal * (push * solver.inverse_mass_a);
+            b.position += normal * (push * solver.inverse_mass_b);
+        }
+    }
+    for (Body& body : _bodies) {
+        if (body.IsAwakeDynamic()) {
+            body.position = ClampVec(body.position, MAX_COORDINATE);
         }
     }
 }
