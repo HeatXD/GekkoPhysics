@@ -216,6 +216,10 @@ bool IsConsistent(const SparseSet<BodyId, Body>& bodies,
                   const SparseSet<ShapeGroupId, ShapeGroup>& groups,
                   const SparseSet<ShapeId, Shape>& shapes,
                   const Vec<Contact>& contacts) {
+    if (bodies.disabled_size() != 0 || groups.disabled_size() != 0 ||
+        shapes.disabled_size() != 0) {
+        return false;
+    }
     uint32_t linked_groups = 0;
     uint32_t linked_shapes = 0;
     for (uint32_t i = 0; i < bodies.size(); i++) {
