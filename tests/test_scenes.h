@@ -9,7 +9,7 @@
 namespace TestScenes {
 using namespace GekkoPhysics;
 
-enum class SceneKind { Spheres2D, Boxes2D, Mixed3D };
+enum class SceneKind { Spheres2D, Boxes2D, Mixed3D, Compound3D };
 
 struct Rng {
     uint32_t state;
@@ -48,13 +48,33 @@ inline int CeilRoot(int count, int power) {
     return root;
 }
 
+inline void AddCompoundShapes(World& world, BodyId body, Rng& rng, bool split) {
+    const Unit reach = Fraction(4, 5);
+    const Unit zero{0};
+    const Vec3 offsets[] = {Vec3(reach, zero, zero),
+                            Vec3(zero - reach, zero, zero),
+                            Vec3(zero, reach, zero),
+                            Vec3(zero, zero, reach),
+                            Vec3(zero, zero, zero - reach)};
+    world.AddShape(body, ShapeDef::Box(Vec3(Fraction(1, 2), Fraction(1, 2), Fraction(1, 2))));
+    ShapeGroupId extras = split ? world.AddShapeGroup(body) : *world.BodyGroups(body).begin();
+    int extra_count = rng.Range(2, 5);
+    for (int i = 0; i < extra_count; i++) {
+        ShapeDef shape =
+            i % 2 == 0
+                ? ShapeDef::Sphere(Fraction(7, 20), offsets[i])
+                : ShapeDef::Capsule(Fraction(1, 4), Fraction(6, 5), offsets[i], Mat3::RotateZ(90));
+        world.AddGroupShape(extras, shape);
+    }
+}
+
 inline void Build(Scene& scene, SceneKind kind, int count) {
-    bool flat = kind != SceneKind::Mixed3D;
+    bool flat = kind == SceneKind::Spheres2D || kind == SceneKind::Boxes2D;
     WorldDef world_def;
     world_def.type = flat ? WorldType::World2D : WorldType::World3D;
     scene.world = World(world_def);
     int per_row = CeilRoot(count, flat ? 2 : 3);
-    int spacing = 2;
+    int spacing = kind == SceneKind::Compound3D ? 3 : 2;
     Unit half_width{per_row * spacing / 2 + 4};
     Unit half_depth = flat ? Unit{1} : half_width;
     Unit height{per_row * spacing + 8};
@@ -97,7 +117,9 @@ inline void Build(Scene& scene, SceneKind kind, int count) {
         body.velocity = Vec3(velocity_x, velocity_y, velocity_z);
         BodyId body_id = scene.world.CreateBody(body);
 
-        if (kind == SceneKind::Spheres2D || (kind == SceneKind::Mixed3D && i % 3 == 0)) {
+        if (kind == SceneKind::Compound3D) {
+            AddCompoundShapes(scene.world, body_id, rng, i % 4 == 0);
+        } else if (kind == SceneKind::Spheres2D || (kind == SceneKind::Mixed3D && i % 3 == 0)) {
             scene.world.AddShape(body_id, ShapeDef::Sphere(half));
         } else if (kind == SceneKind::Boxes2D) {
             scene.world.AddShape(body_id, ShapeDef::Box(Vec3(half, half, half)));
