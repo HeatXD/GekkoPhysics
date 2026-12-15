@@ -19,12 +19,12 @@ add_library(GekkoPhysics STATIC
     src/gekko_character.cpp
     src/gekko_contacts.cpp
     src/gekko_debug_draw.cpp
-    src/gekko_physics.cpp
     src/gekko_queries.cpp
     src/gekko_save.cpp
     src/gekko_solver.cpp
     src/gekko_step.cpp
     src/gekko_workers.cpp
+    src/gekko_world.cpp
 )
 target_include_directories(GekkoPhysics PUBLIC include ${FPM_PATCHED})
 target_include_directories(GekkoPhysics PRIVATE thirdparty/xxhash)
