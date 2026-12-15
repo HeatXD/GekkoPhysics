@@ -1395,10 +1395,26 @@ void World::FindContacts() {
     BuildProxies();
     FindPairs();
 
+    _pair_results.resize(_pairs.size());
+    const bool planar = IsPlanar();
+    const uint32_t chunks = TaskCount();
+    Parallel(chunks, [&](uint32_t chunk) {
+        const uint32_t end = ChunkStart(_pairs.size(), chunks, chunk + 1);
+        for (uint32_t i = ChunkStart(_pairs.size(), chunks, chunk); i < end; i++) {
+            const Pair& pair = _pairs[i];
+            const bool awake = _proxies[_shape_proxies[pair.shape_a]].is_awake ||
+                               _proxies[_shape_proxies[pair.shape_b]].is_awake;
+            _pair_results[i] =
+                awake ? Collide(_world_shapes[pair.shape_a], _world_shapes[pair.shape_b], planar)
+                      : CollisionResult{};
+        }
+    });
+
     std::swap(_previous_contacts, _contacts);
     _contacts.clear();
     uint32_t previous = 0;
-    for (const Pair& pair : _pairs) {
+    for (uint32_t i = 0; i < _pairs.size(); i++) {
+        const Pair& pair = _pairs[i];
         const uint64_t key = pair.key;
         while (previous < _previous_contacts.size() &&
                PairKey(_previous_contacts[previous]) < key) {
@@ -1420,8 +1436,7 @@ void World::FindContacts() {
             continue;
         }
 
-        CollisionResult result =
-            Collide(_world_shapes[shape_a], _world_shapes[shape_b], IsPlanar());
+        const CollisionResult& result = _pair_results[i];
         if (!result.hit) {
             continue;
         }

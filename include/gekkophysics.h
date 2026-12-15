@@ -491,6 +491,7 @@ class World {
     std::vector<uint32_t> _pair_runs;
     std::vector<Pair> _pairs;
     std::vector<Pair> _merged_pairs;
+    std::vector<CollisionResult> _pair_results;
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
     std::vector<Vec3> _solver_vectors;
