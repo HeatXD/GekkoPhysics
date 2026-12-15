@@ -294,6 +294,10 @@ GekkoContact** gekko_world_contacts(GekkoWorld* world, int* count) {
     return world->contact_list.data();
 }
 
+int gekko_world_body_count(GekkoWorld* world) {
+    return int(world->world.BodyCount());
+}
+
 void gekko_world_set_gravity(GekkoWorld* world, GekkoVec3 gravity) {
     world->world.SetGravity(ToVec(gravity));
 }
