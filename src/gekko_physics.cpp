@@ -37,11 +37,11 @@ int32_t Cell(Unit value, int shift) {
     return int32_t(value.raw_value() >> shift);
 }
 
-Unit ClampUnit(Unit value, int64_t limit) {
+GEKKO_FORCE_INLINE Unit ClampUnit(Unit value, int64_t limit) {
     return clamp(value, Unit{-limit}, Unit{limit});
 }
 
-Vec3 ClampVec(const Vec3& v, int64_t limit) {
+GEKKO_FORCE_INLINE Vec3 ClampVec(const Vec3& v, int64_t limit) {
     return Vec3(ClampUnit(v.x, limit), ClampUnit(v.y, limit), ClampUnit(v.z, limit));
 }
 
@@ -66,7 +66,7 @@ void WriteUnit(StateWriter& writer, Unit value) {
     writer.WriteSigned(value.raw_value());
 }
 
-Unit ReadUnit(StateReader& reader) {
+GEKKO_FORCE_INLINE Unit ReadUnit(StateReader& reader) {
     return Unit::from_raw_value(reader.ReadSigned());
 }
 
@@ -76,7 +76,7 @@ void WriteVec3(StateWriter& writer, const Vec3& v) {
     WriteUnit(writer, v.z);
 }
 
-Vec3 ReadVec3(StateReader& reader) {
+GEKKO_FORCE_INLINE Vec3 ReadVec3(StateReader& reader) {
     Unit x = ReadUnit(reader);
     Unit y = ReadUnit(reader);
     Unit z = ReadUnit(reader);
@@ -107,7 +107,7 @@ void WriteId(StateWriter& writer, int32_t id) {
     writer.Write(uint64_t(int64_t(id) + 1));
 }
 
-int32_t ReadId(StateReader& reader) {
+GEKKO_FORCE_INLINE int32_t ReadId(StateReader& reader) {
     return int32_t(int64_t(reader.ReadCount(uint32_t(INT32_MAX))) - 1);
 }
 
