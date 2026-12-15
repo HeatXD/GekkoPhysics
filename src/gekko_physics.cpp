@@ -1090,12 +1090,60 @@ void World::SortSweepOrder() {
 }
 
 void World::FindPairs() {
-    _pairs.clear();
-    _pair_shapes.clear();
     const int shift = CellShift();
     FillGrid(shift);
-    FindGridPairs(shift);
-    FindLargePairs(shift);
+    SortSweepOrder();
+    const uint32_t chunks = TaskCount();
+    _pair_batches.resize(chunks);
+    const uint32_t bucket_count = _bucket_starts.size() - 1;
+    const uint32_t large_count = _large_proxies.size();
+    Parallel(chunks, [&](uint32_t chunk) {
+        PairBatch& batch = _pair_batches[chunk];
+        batch.pairs.clear();
+        FindGridPairs(shift,
+                      ChunkStart(bucket_count, chunks, chunk),
+                      ChunkStart(bucket_count, chunks, chunk + 1),
+                      batch);
+        FindLargePairs(shift,
+                       ChunkStart(large_count, chunks, chunk),
+                       ChunkStart(large_count, chunks, chunk + 1),
+                       batch);
+        std::sort(batch.pairs.begin(), batch.pairs.end(), [](const Pair& x, const Pair& y) {
+            return x.key < y.key;
+        });
+    });
+    SortPairs();
+}
+
+void World::SortPairs() {
+    _pairs.clear();
+    _pair_runs.clear();
+    for (const PairBatch& batch : _pair_batches) {
+        _pair_runs.push_back(_pairs.size());
+        _pairs.insert(_pairs.end(), batch.pairs.begin(), batch.pairs.end());
+    }
+    _pair_runs.push_back(_pairs.size());
+    _merged_pairs.resize(_pairs.size());
+    while (_pair_runs.size() > 2) {
+        const uint32_t run_count = _pair_runs.size() - 1;
+        Parallel((run_count + 1) / 2, [&](uint32_t merge) {
+            const uint32_t first = _pair_runs[2 * merge];
+            const uint32_t middle = _pair_runs[std::min(2 * merge + 1, run_count)];
+            const uint32_t end = _pair_runs[std::min(2 * merge + 2, run_count)];
+            std::merge(_pairs.begin() + first,
+                       _pairs.begin() + middle,
+                       _pairs.begin() + middle,
+                       _pairs.begin() + end,
+                       _merged_pairs.begin() + first,
+                       [](const Pair& x, const Pair& y) { return x.key < y.key; });
+        });
+        for (uint32_t run = 1; 2 * run < run_count; run++) {
+            _pair_runs[run] = _pair_runs[2 * run];
+        }
+        _pair_runs[(run_count + 1) / 2] = _pair_runs[run_count];
+        _pair_runs.resize((run_count + 1) / 2 + 1);
+        std::swap(_pairs, _merged_pairs);
+    }
 }
 
 int World::CellShift() {
@@ -1163,10 +1211,9 @@ void World::FillGrid(int shift) {
     _bucket_starts[0] = 0;
 }
 
-void World::FindGridPairs(int shift) {
+void World::FindGridPairs(int shift, uint32_t first_bucket, uint32_t end_bucket, PairBatch& batch) {
     const bool planar = IsPlanar();
-    const uint32_t bucket_count = _bucket_starts.size() - 1;
-    for (uint32_t bucket = 0; bucket < bucket_count; bucket++) {
+    for (uint32_t bucket = first_bucket; bucket < end_bucket; bucket++) {
         const uint32_t end = _bucket_starts[bucket + 1];
         for (uint32_t i = _bucket_starts[bucket]; i < end; i++) {
             const GridEntry& first = _grid_cells[i];
@@ -1184,20 +1231,17 @@ void World::FindGridPairs(int shift) {
                     (!planar && Cell(std::max(a.min.z, b.min.z), shift) != first.z)) {
                     continue;
                 }
-                TestProxies(first.proxy, second.proxy);
+                TestProxies(first.proxy, second.proxy, batch);
             }
         }
     }
 }
 
-void World::FindLargePairs(int shift) {
-    if (_large_proxies.empty()) {
-        return;
-    }
-    SortSweepOrder();
+void World::FindLargePairs(int shift, uint32_t first_large, uint32_t end_large, PairBatch& batch) {
     const int64_t reach = int64_t(MAX_CELL_SPAN) << shift;
     auto min_x = [this](uint32_t index) { return _proxies[index].bounds.min.x.raw_value(); };
-    for (uint32_t large : _large_proxies) {
+    for (uint32_t index = first_large; index < end_large; index++) {
+        const uint32_t large = _large_proxies[index];
         const AABB& bounds = _proxies[large].bounds;
         const int64_t low = min_x(large);
         const int64_t high = bounds.max.x.raw_value();
@@ -1213,53 +1257,53 @@ void World::FindLargePairs(int shift) {
                 continue;
             }
             if (Algo::OverlapAABB(bounds, candidate.bounds)) {
-                TestProxies(large, other);
+                TestProxies(large, other, batch);
             }
         }
     }
 }
 
-void World::TestProxies(uint32_t first, uint32_t second) {
+void World::TestProxies(uint32_t first, uint32_t second, PairBatch& batch) {
     const Proxy& a = _proxies[first];
     const Proxy& b = _proxies[second];
     const bool can_respond = a.body_type == BodyType::Dynamic || b.body_type == BodyType::Dynamic ||
                              a.is_trigger || b.is_trigger;
     const bool layers_match = (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
     if (a.body != b.body && can_respond && layers_match) {
-        FindShapePairs(first, second);
+        FindShapePairs(first, second, batch);
     }
 }
 
-void World::FindShapePairs(uint32_t first, uint32_t second) {
+void World::FindShapePairs(uint32_t first, uint32_t second, PairBatch& batch) {
     const Proxy& a = _proxies[first];
     const Proxy& b = _proxies[second];
     if (a.shape_count == 1 && b.shape_count == 1) {
-        AddPair(a.first_shape, b.first_shape);
+        AddPair(a.first_shape, b.first_shape, batch);
         return;
     }
-    _candidates.clear();
+    batch.candidates.clear();
     for (uint32_t k = b.first_shape; k < b.first_shape + b.shape_count; k++) {
         if (Algo::OverlapAABB(_shape_bounds[k], a.bounds)) {
-            _candidates.push_back(k);
+            batch.candidates.push_back(k);
         }
     }
     for (uint32_t k = a.first_shape; k < a.first_shape + a.shape_count; k++) {
         if (!Algo::OverlapAABB(_shape_bounds[k], b.bounds)) {
             continue;
         }
-        for (uint32_t other : _candidates) {
+        for (uint32_t other : batch.candidates) {
             if (Algo::OverlapAABB(_shape_bounds[k], _shape_bounds[other])) {
-                AddPair(k, other);
+                AddPair(k, other, batch);
             }
         }
     }
 }
 
-void World::AddPair(uint32_t a, uint32_t b) {
-    ShapeId shape_a = _world_shapes[a].id;
-    ShapeId shape_b = _world_shapes[b].id;
-    _pairs.push_back(PairKey(shape_a, shape_b));
-    _pair_shapes.push_back(shape_a < shape_b ? (uint64_t(a) << 32) | b : (uint64_t(b) << 32) | a);
+void World::AddPair(uint32_t a, uint32_t b, PairBatch& batch) {
+    const ShapeId shape_a = _world_shapes[a].id;
+    const ShapeId shape_b = _world_shapes[b].id;
+    batch.pairs.push_back(shape_a < shape_b ? Pair{PairKey(shape_a, shape_b), a, b}
+                                            : Pair{PairKey(shape_a, shape_b), b, a});
 }
 
 static constexpr uint8_t TypePair(ShapeType a, ShapeType b) {
@@ -1349,22 +1393,13 @@ Unit World::Thickness(const WorldShape& shape) {
 
 void World::FindContacts() {
     BuildProxies();
-    SortSweepOrder();
     FindPairs();
-
-    _pair_order.resize(_pairs.size());
-    for (uint32_t i = 0; i < _pairs.size(); i++) {
-        _pair_order[i] = i;
-    }
-    std::sort(_pair_order.begin(), _pair_order.end(), [this](uint32_t a, uint32_t b) {
-        return _pairs[a] < _pairs[b];
-    });
 
     std::swap(_previous_contacts, _contacts);
     _contacts.clear();
     uint32_t previous = 0;
-    for (uint32_t index : _pair_order) {
-        uint64_t key = _pairs[index];
+    for (const Pair& pair : _pairs) {
+        const uint64_t key = pair.key;
         while (previous < _previous_contacts.size() &&
                PairKey(_previous_contacts[previous]) < key) {
             previous++;
@@ -1374,8 +1409,8 @@ void World::FindContacts() {
                 ? &_previous_contacts[previous]
                 : nullptr;
 
-        const uint32_t shape_a = uint32_t(_pair_shapes[index] >> 32);
-        const uint32_t shape_b = uint32_t(_pair_shapes[index]);
+        const uint32_t shape_a = pair.shape_a;
+        const uint32_t shape_b = pair.shape_b;
         const Proxy& a = _proxies[_shape_proxies[shape_a]];
         const Proxy& b = _proxies[_shape_proxies[shape_b]];
         if (!a.is_awake && !b.is_awake) {

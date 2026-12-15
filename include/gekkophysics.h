@@ -431,6 +431,17 @@ class World {
         AABB bounds;
     };
 
+    struct Pair {
+        uint64_t key = 0;
+        uint32_t shape_a = 0;
+        uint32_t shape_b = 0;
+    };
+
+    struct PairBatch {
+        std::vector<Pair> pairs;
+        std::vector<uint32_t> candidates;
+    };
+
     struct GridEntry {
         AABB bounds;
         int32_t x = 0;
@@ -476,10 +487,10 @@ class World {
     std::vector<GridEntry> _grid_cells;
     std::vector<uint32_t> _bucket_starts;
     Vec<uint32_t> _large_proxies;
-    Vec<uint32_t> _candidates;
-    Vec<uint64_t> _pairs;
-    Vec<uint64_t> _pair_shapes;
-    std::vector<uint32_t> _pair_order;
+    std::vector<PairBatch> _pair_batches;
+    std::vector<uint32_t> _pair_runs;
+    std::vector<Pair> _pairs;
+    std::vector<Pair> _merged_pairs;
     Vec<Contact> _previous_contacts;
     std::vector<SolverContact> _solver_contacts;
     std::vector<Vec3> _solver_vectors;
@@ -529,11 +540,12 @@ class World {
     void FindPairs();
     int CellShift();
     void FillGrid(int shift);
-    void FindGridPairs(int shift);
-    void FindLargePairs(int shift);
-    void TestProxies(uint32_t first, uint32_t second);
-    void FindShapePairs(uint32_t first, uint32_t second);
-    void AddPair(uint32_t a, uint32_t b);
+    void FindGridPairs(int shift, uint32_t first_bucket, uint32_t end_bucket, PairBatch& batch);
+    void FindLargePairs(int shift, uint32_t first_large, uint32_t end_large, PairBatch& batch);
+    void TestProxies(uint32_t first, uint32_t second, PairBatch& batch);
+    void FindShapePairs(uint32_t first, uint32_t second, PairBatch& batch);
+    void AddPair(uint32_t a, uint32_t b, PairBatch& batch);
+    void SortPairs();
     void FindContacts();
     void UpdateEvents();
     void IntegrateVelocities(Unit dt);
