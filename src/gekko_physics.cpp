@@ -1,16 +1,14 @@
-#include "gekko_algo.h"
-#include "gekkophysics.h"
+#include "gekko_world_internal.h"
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 #define XXH_INLINE_ALL
 #include "xxhash.h"
 
 namespace GekkoPhysics {
 namespace {
-const Unit ZERO{0};
-const Unit ONE{1};
 const Unit HALF = ONE / Unit{2};
 const Unit POSITION_SLOP = Unit{1} / Unit{100};
 const Unit POSITION_CORRECTION = Unit{1} / Unit{5};
@@ -19,9 +17,7 @@ const int MAX_SWEEP_STEPS = 64;
 const int SWEEP_BISECTIONS = 16;
 const Unit QUERY_MARGIN = Unit{1} / Unit{64};
 const Unit QUERY_FRACTION_MARGIN = Unit::from_raw_value(16);
-const uint32_t PARALLEL_SHAPES = 1000;
 const uint32_t SAVE_SECTIONS = 4;
-const uint32_t TASKS_PER_THREAD = 4;
 const int MIN_CELL_SHIFT = 8;
 const int32_t MAX_CELL_SPAN = 4;
 
@@ -37,34 +33,8 @@ bool Touching(const AABB& a, const AABB& b) {
            (b.min.y <= a.max.y) & (a.min.z <= b.max.z) & (b.min.z <= a.max.z);
 }
 
-uint32_t ChunkStart(uint32_t count, uint32_t chunks, uint32_t chunk) {
-    return uint32_t(uint64_t(count) * chunk / chunks);
-}
-
 int32_t Cell(Unit value, int shift) {
     return int32_t(value.raw_value() >> shift);
-}
-
-GEKKO_FORCE_INLINE Unit ClampUnit(Unit value, int64_t limit) {
-    return clamp(value, Unit{-limit}, Unit{limit});
-}
-
-GEKKO_FORCE_INLINE Vec3 ClampVec(const Vec3& v, int64_t limit) {
-    return Vec3(ClampUnit(v.x, limit), ClampUnit(v.y, limit), ClampUnit(v.z, limit));
-}
-
-Unit ClampSize(Unit value) {
-    return clamp(value, MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE});
-}
-
-Vec3 Negate(const Vec3& v) {
-    return Vec3(ZERO - v.x, ZERO - v.y, ZERO - v.z);
-}
-
-uint64_t PairKey(ShapeId a, ShapeId b) {
-    uint64_t low = uint32_t(a < b ? a : b);
-    uint64_t high = uint32_t(a < b ? b : a);
-    return (low << 32) | high;
 }
 
 const uint64_t SAVE_VERSION = 3;
@@ -281,51 +251,10 @@ bool IsConsistent(const SparseSet<BodyId, Body>& bodies,
     return true;
 }
 
-ContactEvent MakeEvent(const Contact& contact) {
-    ContactEvent event;
-    event.body_a = contact.body_a;
-    event.body_b = contact.body_b;
-    event.group_a = contact.group_a;
-    event.group_b = contact.group_b;
-    event.shape_a = contact.shape_a;
-    event.shape_b = contact.shape_b;
-    event.is_trigger = contact.is_trigger;
-    return event;
-}
-
 const int MAX_DEPENETRATION_PASSES = 4;
-
-uint64_t PairKey(const Contact& contact) {
-    return PairKey(contact.shape_a, contact.shape_b);
-}
-
-Shape MakeShape(const ShapeDef& def) {
-    Shape shape;
-    shape.type = def.type;
-    shape.center = ClampVec(def.center, MAX_SHAPE_SIZE);
-    shape.rotation = def.rotation;
-    shape.half_extents = Vec3(ClampSize(def.half_extents.x),
-                              ClampSize(def.half_extents.y),
-                              ClampSize(def.half_extents.z));
-    shape.radius = def.type == ShapeType::Capsule
-                       ? clamp(ClampSize(def.radius), MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE / 2})
-                       : ClampSize(def.radius);
-    shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
-    shape.friction = def.friction < ZERO ? ZERO : def.friction;
-    shape.restitution = clamp(def.restitution, ZERO, ONE);
-    return shape;
-}
 
 bool LayersMatch(const ShapeGroup& a, const ShapeGroup& b) {
     return (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
-}
-
-bool Anywhere(const Vec3&, Unit) {
-    return true;
-}
-
-bool Closer(Unit fraction, ShapeId shape, const RayHit& best) {
-    return fraction < best.fraction || (fraction == best.fraction && shape < best.shape);
 }
 
 void Tangents(const Vec3& normal, bool planar, Vec3& first, Vec3& second) {
@@ -766,10 +695,6 @@ void World::SetGravity(const Vec3& gravity) {
     _def.gravity = ClampVec(gravity, MAX_SPEED);
 }
 
-bool World::IsPlanar() const {
-    return _def.type == WorldType::World2D;
-}
-
 void World::SaveSection(StateWriter& writer, uint32_t section, uint32_t first, uint32_t end) const {
     switch (section) {
     case 0:
@@ -1014,50 +939,6 @@ void World::IntegratePositions(Unit dt) {
             body.position.z = ZERO;
         }
     }
-}
-
-World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) const {
-    WorldShape world;
-    world.type = shape.type;
-    const bool turned = !(body.rotation == Mat3());
-    Vec3 center = turned ? body.rotation.TransformPoint(shape.center, body.position)
-                         : body.position + shape.center;
-    switch (shape.type) {
-    case ShapeType::Sphere:
-        world.center = center;
-        world.radius = shape.radius;
-        break;
-    case ShapeType::Box:
-        world.center = center;
-        world.rotation = turned ? body.rotation * shape.rotation : shape.rotation;
-        world.extent = shape.half_extents;
-        break;
-    case ShapeType::Capsule: {
-        Vec3 axis = turned ? (body.rotation * shape.rotation).cols[1] : shape.rotation.cols[1];
-        Vec3 half_segment = axis * (Half(shape.height) - shape.radius);
-        world.center = center - half_segment;
-        world.extent = center + half_segment;
-        world.radius = shape.radius;
-    } break;
-    }
-    return world;
-}
-
-uint32_t World::Threads() const {
-    return _shapes.active_size() >= PARALLEL_SHAPES ? _def.thread_count : 1;
-}
-
-uint32_t World::TaskCount() const {
-    return Threads() == 1 ? 1 : Threads() * TASKS_PER_THREAD;
-}
-
-template <typename Task> void World::Parallel(uint32_t task_count, Task&& task) const {
-    using Callable = std::remove_reference_t<Task>;
-    _workers.Run(
-        Threads(),
-        task_count,
-        [](void* context, uint32_t index) { (*static_cast<Callable*>(context))(index); },
-        &task);
 }
 
 void World::BuildProxies() {
@@ -1400,18 +1281,6 @@ CollisionResult World::Collide(const WorldShape& a, const WorldShape& b, bool pl
         result.normal = Negate(result.normal);
     }
     return result;
-}
-
-AABB World::ComputeAABB(const WorldShape& shape) {
-    switch (shape.type) {
-    case ShapeType::Sphere:
-        return Algo::ComputeAABB(shape.AsSphere());
-    case ShapeType::Box:
-        return Algo::ComputeAABB(shape.AsBox());
-    case ShapeType::Capsule:
-        break;
-    }
-    return Algo::ComputeAABB(shape.AsCapsule());
 }
 
 RayCastResult World::CastRay(const WorldShape& shape, const Vec3& from, const Vec3& to) {
@@ -1772,54 +1641,6 @@ World::MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rot
     body.position = QueryPoint(position);
     body.rotation = rotation;
     return MakeWorldShape(MakeShape(def), body);
-}
-
-template <typename Visit>
-void World::VisitBodyShapes(BodyId id, bool solid_only, Visit&& visit) const {
-    for (ShapeGroupId group_id : BodyGroups(id)) {
-        const ShapeGroup& group = _groups.get(group_id);
-        if (!group.enabled || (solid_only && group.is_trigger)) {
-            continue;
-        }
-        for (ShapeId shape = group.first_shape; shape != INVALID_ID;
-             shape = _shapes.get(shape).next_shape) {
-            visit(_shapes.get(shape));
-        }
-    }
-}
-
-template <typename Accept, typename Visit>
-void World::VisitShapes(const AABB& bounds,
-                        const QueryFilter& filter,
-                        Accept&& accept,
-                        Visit&& visit) const {
-    const uint32_t count = _shapes.active_size();
-    const Shape* shapes = _shapes.begin();
-    for (uint32_t i = 0; i < count; i++) {
-        const Shape& shape = shapes[i];
-        if (shape.body == filter.exclude_body) {
-            continue;
-        }
-        const Body& body = _bodies.get(shape.body);
-        Vec3 center = shape.center == Vec3()
-                          ? body.position
-                          : body.rotation.TransformPoint(shape.center, body.position);
-        Unit reach = shape.type == ShapeType::Sphere ? shape.radius
-                     : shape.type == ShapeType::Box
-                         ? shape.half_extents.x + shape.half_extents.y + shape.half_extents.z
-                         : Half(shape.height);
-        if (!Algo::OverlapAABB(AABB{center - reach, center + reach}, bounds)) {
-            continue;
-        }
-        const ShapeGroup& group = _groups.get(shape.group);
-        if (!group.enabled || (group.layer & filter.mask) == 0 ||
-            (group.is_trigger && !filter.include_triggers) || !accept(center, reach)) {
-            continue;
-        }
-        WorldShape world = MakeWorldShape(shape, body);
-        world.id = _shapes.entity_id(i);
-        visit(world, shape);
-    }
 }
 
 bool World::RayCast(const Vec3& from,

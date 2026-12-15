@@ -40,7 +40,7 @@ jobs:
       - name: Check clang-format
         run: |
           python -m pip install clang-format==22.1.8
-          clang-format --dry-run --Werror include/*.h src/*.cpp tests/*.cpp tests/*.h benchmarks/*.cpp examples/*.cpp examples/common/*.h examples/common/*.cpp
+          clang-format --dry-run --Werror include/*.h src/*.cpp src/*.h tests/*.cpp tests/*.h benchmarks/*.cpp examples/*.cpp examples/common/*.h examples/common/*.cpp
 
   test:
     name: Test ${{ matrix.name }}
