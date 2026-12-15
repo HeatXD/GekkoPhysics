@@ -28,6 +28,7 @@ if(GEKKOPHYSICS_BUILD_TESTS)
         tests/gekko_fixed_point_tests.cpp
         tests/gekko_save_tests.cpp
         tests/gekko_world_tests.cpp
+        tests/gekko_query_tests.cpp
     )
     target_include_directories(GekkoPhysicsTests PRIVATE thirdparty/doctest)
     target_link_libraries(GekkoPhysicsTests PRIVATE GekkoPhysics)

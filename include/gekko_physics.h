@@ -152,6 +152,21 @@ struct ContactEvent {
     uint8_t padding[3] = {};
 };
 
+struct QueryFilter {
+    uint32_t mask = ALL_LAYERS;
+    bool include_triggers = false;
+    BodyId exclude_body = INVALID_ID;
+};
+
+struct RayHit {
+    BodyId body = INVALID_ID;
+    ShapeId shape = INVALID_ID;
+    Vec3 point;
+    // Points out of the hit shape, or against the motion when the query started inside it.
+    Vec3 normal;
+    Unit fraction{0};
+};
+
 class World {
   public:
     explicit World(const WorldDef& def = WorldDef());
@@ -192,6 +207,24 @@ class World {
 
     const WorldDef& GetDef() const;
     void SetGravity(const Vec3& gravity);
+
+    // Queries see the current body positions; ties are broken by the lowest shape id.
+    // Closest hit on the segment from `from` to `to`; false when nothing is hit.
+    bool
+    RayCast(const Vec3& from, const Vec3& to, RayHit& hit, const QueryFilter& filter = {}) const;
+    // Every shape overlapping the given shape placed at position and rotation, sorted by shape id.
+    uint32_t OverlapShape(const ShapeDef& shape,
+                          const Vec3& position,
+                          const Mat3& rotation,
+                          Vec<ShapeId>& results,
+                          const QueryFilter& filter = {}) const;
+    // Sweeps a shape from `from` to `to`; the fraction is where it first touches something.
+    bool ShapeCast(const ShapeDef& shape,
+                   const Mat3& rotation,
+                   const Vec3& from,
+                   const Vec3& to,
+                   RayHit& hit,
+                   const QueryFilter& filter = {}) const;
 
     void SetDebugDraw(DebugDraw* debug_draw);
     void DrawDebug() const;
@@ -252,7 +285,15 @@ class World {
     DebugDraw* _debug_draw = nullptr;
 
     bool IsPlanar() const;
+    Vec3 QueryPoint(const Vec3& point) const;
     WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;
+    WorldShape
+    MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rotation) const;
+    template <typename Accept, typename Visit>
+    void VisitShapes(const AABB& bounds,
+                     const QueryFilter& filter,
+                     Accept&& accept,
+                     Visit&& visit) const;
     void BuildProxies();
     void SortSweepOrder();
     void FindPairs();
@@ -266,5 +307,9 @@ class World {
     void WakeTouching(BodyId id);
     template <typename Match> void DropContacts(Match match);
     static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
+    static AABB ComputeAABB(const WorldShape& shape);
+    static RayCastResult CastRay(const WorldShape& shape, const Vec3& from, const Vec3& to);
+    static WorldShape Translate(const WorldShape& shape, const Vec3& offset);
+    static Unit Thickness(const WorldShape& shape);
 };
 } // namespace GekkoPhysics

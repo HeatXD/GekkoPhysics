@@ -14,6 +14,10 @@ const Unit ONE{1};
 const Unit POSITION_SLOP = Unit{1} / Unit{100};
 const Unit POSITION_CORRECTION = Unit{1} / Unit{5};
 const Unit BOUNCE_THRESHOLD{1};
+const int MAX_SWEEP_STEPS = 64;
+const int SWEEP_BISECTIONS = 16;
+const Unit QUERY_MARGIN = Unit{1} / Unit{64};
+const Unit QUERY_FRACTION_MARGIN = Unit::from_raw_value(16);
 
 Unit ClampUnit(Unit value, int64_t limit) {
     return clamp(value, Unit{-limit}, Unit{limit});
@@ -228,6 +232,34 @@ uint64_t PairKey(const Contact& contact) {
     return PairKey(contact.shape_a, contact.shape_b);
 }
 
+Shape MakeShape(const ShapeDef& def) {
+    Shape shape;
+    shape.type = def.type;
+    shape.center = ClampVec(def.center, MAX_SHAPE_SIZE);
+    shape.rotation = def.rotation;
+    shape.half_extents = Vec3(ClampSize(def.half_extents.x),
+                              ClampSize(def.half_extents.y),
+                              ClampSize(def.half_extents.z));
+    shape.radius = def.type == ShapeType::Capsule
+                       ? clamp(ClampSize(def.radius), MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE / 2})
+                       : ClampSize(def.radius);
+    shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
+    shape.friction = def.friction < ZERO ? ZERO : def.friction;
+    shape.restitution = clamp(def.restitution, ZERO, ONE);
+    shape.layer = def.layer;
+    shape.mask = def.mask;
+    shape.is_trigger = def.is_trigger;
+    return shape;
+}
+
+bool Anywhere(const Vec3&, Unit) {
+    return true;
+}
+
+bool Closer(Unit fraction, ShapeId shape, const RayHit& best) {
+    return fraction < best.fraction || (fraction == best.fraction && shape < best.shape);
+}
+
 void Tangents(const Vec3& normal, bool planar, Vec3& first, Vec3& second) {
     if (planar) {
         first = Vec3(ZERO - normal.y, normal.x, ZERO);
@@ -374,22 +406,7 @@ ShapeId World::AddShape(BodyId body_id, const ShapeDef& def) {
     if (!_bodies.contains(body_id)) {
         return INVALID_ID;
     }
-    Shape shape;
-    shape.type = def.type;
-    shape.center = ClampVec(def.center, MAX_SHAPE_SIZE);
-    shape.rotation = def.rotation;
-    shape.half_extents = Vec3(ClampSize(def.half_extents.x),
-                              ClampSize(def.half_extents.y),
-                              ClampSize(def.half_extents.z));
-    shape.radius = def.type == ShapeType::Capsule
-                       ? clamp(ClampSize(def.radius), MIN_SHAPE_SIZE, Unit{MAX_SHAPE_SIZE / 2})
-                       : ClampSize(def.radius);
-    shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
-    shape.friction = def.friction < ZERO ? ZERO : def.friction;
-    shape.restitution = clamp(def.restitution, ZERO, ONE);
-    shape.layer = def.layer;
-    shape.mask = def.mask;
-    shape.is_trigger = def.is_trigger;
+    Shape shape = MakeShape(def);
     shape.body = body_id;
 
     WakeTouching(body_id);
@@ -697,17 +714,7 @@ void World::BuildProxies() {
         proxy.body_type = body.type;
         proxy.is_awake = body.IsAwakeDynamic() || body.type == BodyType::Kinematic;
         proxy.is_trigger = shape.is_trigger;
-        switch (shape.type) {
-        case ShapeType::Sphere:
-            proxy.bounds = Algo::ComputeAABB(world.sphere);
-            break;
-        case ShapeType::Box:
-            proxy.bounds = Algo::ComputeAABB(world.box);
-            break;
-        case ShapeType::Capsule:
-            proxy.bounds = Algo::ComputeAABB(world.capsule);
-            break;
-        }
+        proxy.bounds = ComputeAABB(world);
         _world_shapes.push_back(world);
         _proxies.push_back(proxy);
     }
@@ -803,6 +810,52 @@ CollisionResult World::Collide(const WorldShape& a, const WorldShape& b, bool pl
         result.normal = Negate(result.normal);
     }
     return result;
+}
+
+AABB World::ComputeAABB(const WorldShape& shape) {
+    switch (shape.type) {
+    case ShapeType::Sphere:
+        return Algo::ComputeAABB(shape.sphere);
+    case ShapeType::Box:
+        return Algo::ComputeAABB(shape.box);
+    case ShapeType::Capsule:
+        break;
+    }
+    return Algo::ComputeAABB(shape.capsule);
+}
+
+RayCastResult World::CastRay(const WorldShape& shape, const Vec3& from, const Vec3& to) {
+    switch (shape.type) {
+    case ShapeType::Sphere:
+        return Algo::RayCastSphere(from, to, shape.sphere);
+    case ShapeType::Box:
+        return Algo::RayCastOBB(from, to, shape.box);
+    case ShapeType::Capsule:
+        break;
+    }
+    return Algo::RayCastCapsule(from, to, shape.capsule);
+}
+
+World::WorldShape World::Translate(const WorldShape& shape, const Vec3& offset) {
+    WorldShape moved = shape;
+    moved.sphere.center += offset;
+    moved.box.center += offset;
+    moved.capsule.start += offset;
+    moved.capsule.end += offset;
+    return moved;
+}
+
+Unit World::Thickness(const WorldShape& shape) {
+    switch (shape.type) {
+    case ShapeType::Sphere:
+        return shape.sphere.radius;
+    case ShapeType::Box:
+        return std::min(
+            {shape.box.half_extents.x, shape.box.half_extents.y, shape.box.half_extents.z});
+    case ShapeType::Capsule:
+        break;
+    }
+    return shape.capsule.radius;
 }
 
 void World::FindContacts() {
@@ -1014,6 +1067,172 @@ void World::SolvePositions() {
     }
 }
 
+Vec3 World::QueryPoint(const Vec3& point) const {
+    Vec3 clamped = ClampVec(point, MAX_COORDINATE);
+    if (IsPlanar()) {
+        clamped.z = ZERO;
+    }
+    return clamped;
+}
+
+World::WorldShape
+World::MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rotation) const {
+    Body body;
+    body.position = QueryPoint(position);
+    body.rotation = rotation;
+    return MakeWorldShape(MakeShape(def), body);
+}
+
+template <typename Accept, typename Visit>
+void World::VisitShapes(const AABB& bounds,
+                        const QueryFilter& filter,
+                        Accept&& accept,
+                        Visit&& visit) const {
+    const uint32_t count = _shapes.active_size();
+    const Shape* shapes = _shapes.begin();
+    for (uint32_t i = 0; i < count; i++) {
+        const Shape& shape = shapes[i];
+        if ((shape.layer & filter.mask) == 0 || shape.body == filter.exclude_body ||
+            (shape.is_trigger && !filter.include_triggers)) {
+            continue;
+        }
+        const Body& body = _bodies.get(shape.body);
+        Vec3 center = shape.center == Vec3()
+                          ? body.position
+                          : body.rotation.TransformPoint(shape.center, body.position);
+        Unit reach = shape.type == ShapeType::Sphere ? shape.radius
+                     : shape.type == ShapeType::Box
+                         ? shape.half_extents.x + shape.half_extents.y + shape.half_extents.z
+                         : shape.height / Unit{2};
+        if (!Algo::OverlapAABB(AABB{center - reach, center + reach}, bounds) ||
+            !accept(center, reach)) {
+            continue;
+        }
+        WorldShape world = MakeWorldShape(shape, body);
+        world.id = _shapes.entity_id(i);
+        visit(world, shape);
+    }
+}
+
+bool World::RayCast(const Vec3& from,
+                    const Vec3& to,
+                    RayHit& hit,
+                    const QueryFilter& filter) const {
+    hit = RayHit();
+    const Vec3 start = QueryPoint(from);
+    const Vec3 end = QueryPoint(to);
+    const Vec3 delta = end - start;
+    const Unit distance = length(delta);
+    AABB bounds = Algo::UnionAABB(AABB{start, start}, AABB{end, end});
+    bool found = false;
+    auto near_line = [&](const Vec3& center, Unit reach) {
+        if (distance == ZERO) {
+            return true;
+        }
+        Vec3 perpendicular = (center - start).Cross(delta) / distance;
+        Unit limit = reach + QUERY_MARGIN;
+        return perpendicular.Dot(perpendicular) <= limit * limit;
+    };
+    VisitShapes(bounds, filter, near_line, [&](const WorldShape& target, const Shape& shape) {
+        RayCastResult result = CastRay(target, start, end);
+        if (!result.hit || (found && !Closer(result.fraction, target.id, hit))) {
+            return;
+        }
+        found = true;
+        hit.body = shape.body;
+        hit.shape = target.id;
+        hit.point = result.point;
+        hit.normal = result.normal;
+        hit.fraction = result.fraction;
+
+        Unit reached = std::min(ONE, result.fraction + QUERY_FRACTION_MARGIN);
+        Vec3 last = start + delta * reached;
+        bounds = Algo::UnionAABB(AABB{start, start}, AABB{last, last});
+        bounds.min -= QUERY_MARGIN;
+        bounds.max += QUERY_MARGIN;
+    });
+    return found;
+}
+
+uint32_t World::OverlapShape(const ShapeDef& shape,
+                             const Vec3& position,
+                             const Mat3& rotation,
+                             Vec<ShapeId>& results,
+                             const QueryFilter& filter) const {
+    results.clear();
+    const WorldShape query = MakeQueryShape(shape, position, rotation);
+    const bool planar = IsPlanar();
+    VisitShapes(ComputeAABB(query), filter, Anywhere, [&](const WorldShape& target, const Shape&) {
+        if (Collide(query, target, planar).hit) {
+            results.push_back(target.id);
+        }
+    });
+    std::sort(results.begin(), results.end());
+    return results.size();
+}
+
+bool World::ShapeCast(const ShapeDef& shape,
+                      const Mat3& rotation,
+                      const Vec3& from,
+                      const Vec3& to,
+                      RayHit& hit,
+                      const QueryFilter& filter) const {
+    hit = RayHit();
+    const Vec3 start = QueryPoint(from);
+    const Vec3 delta = QueryPoint(to) - start;
+    const Unit distance = length(delta);
+    const WorldShape query = MakeQueryShape(shape, start, rotation);
+    const AABB bounds = ComputeAABB(query);
+    const AABB swept = Algo::UnionAABB(bounds, AABB{bounds.min + delta, bounds.max + delta});
+    const bool planar = IsPlanar();
+    bool found = false;
+    VisitShapes(swept, filter, Anywhere, [&](const WorldShape& target, const Shape& target_shape) {
+        Unit enter, exit;
+        if (!Algo::SweepAABB(bounds, delta, ComputeAABB(target), enter, exit) ||
+            (found && !Closer(enter, target.id, hit))) {
+            return;
+        }
+        Unit span = (exit - enter) * distance / std::min(Thickness(query), Thickness(target));
+        int steps = span >= Unit{MAX_SWEEP_STEPS} ? MAX_SWEEP_STEPS : int(span) + 1;
+
+        CollisionResult contact;
+        Unit safe = enter;
+        Unit touch = enter;
+        int step = 0;
+        for (; step <= steps; step++) {
+            touch = enter + (exit - enter) * Unit{step} / Unit{steps};
+            contact = Collide(Translate(query, delta * touch), target, planar);
+            if (contact.hit) {
+                break;
+            }
+            safe = touch;
+        }
+        if (!contact.hit) {
+            return;
+        }
+        for (int i = 0; step > 0 && i < SWEEP_BISECTIONS; i++) {
+            Unit middle = (safe + touch) / Unit{2};
+            CollisionResult result = Collide(Translate(query, delta * middle), target, planar);
+            if (result.hit) {
+                touch = middle;
+                contact = result;
+            } else {
+                safe = middle;
+            }
+        }
+        if (found && !Closer(touch, target.id, hit)) {
+            return;
+        }
+        found = true;
+        hit.body = target_shape.body;
+        hit.shape = target.id;
+        hit.point = contact.point;
+        hit.normal = Negate(contact.normal);
+        hit.fraction = touch;
+    });
+    return found;
+}
+
 void World::SetDebugDraw(DebugDraw* debug_draw) {
     _debug_draw = debug_draw;
 }
@@ -1034,9 +1253,7 @@ void World::DrawDebug() const {
         for (ShapeId id = body.first_shape; id != INVALID_ID; id = _shapes.get(id).next_shape) {
             WorldShape world = MakeWorldShape(_shapes.get(id), body);
             if (flags & DrawFlag_AABBs) {
-                AABB bounds = world.type == ShapeType::Sphere ? Algo::ComputeAABB(world.sphere)
-                              : world.type == ShapeType::Box  ? Algo::ComputeAABB(world.box)
-                                                              : Algo::ComputeAABB(world.capsule);
+                AABB bounds = ComputeAABB(world);
                 _debug_draw->DrawAABB(bounds.min.AsFloat(), bounds.max.AsFloat());
             }
             if (!(flags & DrawFlag_Shapes)) {
