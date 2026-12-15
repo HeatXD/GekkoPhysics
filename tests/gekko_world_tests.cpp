@@ -18,16 +18,16 @@ Vec3 V(Unit x, Unit y, Unit z = Unit{0}) {
     return Vec3(x, y, z);
 }
 
-World MakeWorld(Dimensions dimensions = Dimensions::Three,
+World MakeWorld(WorldType type = WorldType::World3D,
                 Vec3 gravity = Vec3(Unit{0}, Unit{-10}, Unit{0})) {
     WorldDef def;
-    def.dimensions = dimensions;
+    def.type = type;
     def.gravity = gravity;
     return World(def);
 }
 
-World MakeWeightlessWorld(Dimensions dimensions = Dimensions::Two) {
-    return MakeWorld(dimensions, Vec3());
+World MakeWeightlessWorld(WorldType type = WorldType::World2D) {
+    return MakeWorld(type, Vec3());
 }
 
 BodyId AddBody(World& world,
@@ -157,8 +157,8 @@ void CheckResting(World& world, BodyId body, Unit rest_height) {
     }
 }
 
-void DropAndCheck(Dimensions dimensions, const ShapeDef& shape, Unit rest_height) {
-    World world = MakeWorld(dimensions);
+void DropAndCheck(WorldType type, const ShapeDef& shape, Unit rest_height) {
+    World world = MakeWorld(type);
     AddFloor(world);
     BodyId body = AddBody(world, BodyType::Dynamic, V(Unit{0}, rest_height + Unit{3}), shape);
     Run(world, 300);
@@ -484,7 +484,7 @@ TEST_SUITE("World body types") {
     }
 
     TEST_CASE("linear damping slows a body") {
-        World world = MakeWeightlessWorld(Dimensions::Three);
+        World world = MakeWeightlessWorld(WorldType::World3D);
         BodyDef def;
         def.velocity = V(Unit{10}, Unit{0});
         BodyId free = world.CreateBody(def);
@@ -520,27 +520,27 @@ TEST_SUITE("World body types") {
 
 TEST_SUITE("World resting") {
     TEST_CASE("shapes dropped on a floor come to rest above it in 3D") {
-        DropAndCheck(Dimensions::Three, Ball(), HALF);
-        DropAndCheck(Dimensions::Three, Cube(), HALF);
-        DropAndCheck(Dimensions::Three, ShapeDef::Capsule(HALF, Unit{2}), Unit{1});
+        DropAndCheck(WorldType::World3D, Ball(), HALF);
+        DropAndCheck(WorldType::World3D, Cube(), HALF);
+        DropAndCheck(WorldType::World3D, ShapeDef::Capsule(HALF, Unit{2}), Unit{1});
         DropAndCheck(
-            Dimensions::Three, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateZ(90)), HALF);
+            WorldType::World3D, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateZ(90)), HALF);
         DropAndCheck(
-            Dimensions::Three, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateX(90)), HALF);
+            WorldType::World3D, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateX(90)), HALF);
     }
 
     TEST_CASE("shapes dropped on a floor come to rest above it in 2D") {
-        DropAndCheck(Dimensions::Two, Ball(), HALF);
-        DropAndCheck(Dimensions::Two, Cube(), HALF);
-        DropAndCheck(Dimensions::Two, ShapeDef::Capsule(HALF, Unit{2}), Unit{1});
+        DropAndCheck(WorldType::World2D, Ball(), HALF);
+        DropAndCheck(WorldType::World2D, Cube(), HALF);
+        DropAndCheck(WorldType::World2D, ShapeDef::Capsule(HALF, Unit{2}), Unit{1});
         DropAndCheck(
-            Dimensions::Two, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateZ(90)), HALF);
+            WorldType::World2D, ShapeDef::Capsule(HALF, Unit{2}, Vec3(), Mat3::RotateZ(90)), HALF);
     }
 
     TEST_CASE("a stack of ten boxes stays stacked and comes to rest") {
-        for (Dimensions dimensions : {Dimensions::Three, Dimensions::Two}) {
-            CAPTURE(int(dimensions));
-            World world = MakeWorld(dimensions);
+        for (WorldType type : {WorldType::World3D, WorldType::World2D}) {
+            CAPTURE(int(type));
+            World world = MakeWorld(type);
             AddFloor(world);
             std::vector<BodyId> boxes;
             for (int i = 0; i < 10; i++) {
@@ -702,8 +702,8 @@ TEST_SUITE("World materials") {
         CHECK(world.GetShape(low).restitution == Unit{0});
     }
 
-    Unit SlideSpeed(Dimensions dimensions, Unit friction) {
-        World world = MakeWorld(dimensions);
+    Unit SlideSpeed(WorldType type, Unit friction) {
+        World world = MakeWorld(type);
         BodyId floor = AddFloor(world);
         world.GetShape(FirstShape(world, floor)).friction = friction;
         ShapeDef box = Cube();
@@ -714,11 +714,11 @@ TEST_SUITE("World materials") {
     }
 
     TEST_CASE("friction decides how far a box slides") {
-        for (Dimensions dimensions : {Dimensions::Three, Dimensions::Two}) {
-            CAPTURE(int(dimensions));
-            Unit slippery = SlideSpeed(dimensions, Unit{0});
-            Unit rough = SlideSpeed(dimensions, Unit{1});
-            Unit medium = SlideSpeed(dimensions, Fraction(1, 10));
+        for (WorldType type : {WorldType::World3D, WorldType::World2D}) {
+            CAPTURE(int(type));
+            Unit slippery = SlideSpeed(type, Unit{0});
+            Unit rough = SlideSpeed(type, Unit{1});
+            Unit medium = SlideSpeed(type, Fraction(1, 10));
             CHECK(slippery == Unit{5});
             CHECK(abs(rough) < Fraction(1, 100));
             CHECK(medium < Unit{5});
@@ -728,7 +728,7 @@ TEST_SUITE("World materials") {
 
     TEST_CASE("a box slides down a frictionless slope and holds on a rough one") {
         for (Unit friction : {Unit{0}, Unit{1}}) {
-            World world = MakeWorld(Dimensions::Two);
+            World world = MakeWorld(WorldType::World2D);
             ShapeDef ramp = ShapeDef::Box(V(Unit{20}, Unit{1}, Unit{1}), Vec3(), Mat3::RotateZ(20));
             ramp.friction = friction;
             AddBody(world, BodyType::Static, V(Unit{0}, Unit{0}), ramp);
@@ -846,7 +846,7 @@ TEST_SUITE("World triggers and events") {
     }
 
     TEST_CASE("events and contacts are sorted by shape") {
-        World world = MakeWorld(Dimensions::Two);
+        World world = MakeWorld(WorldType::World2D);
         AddFloor(world);
         std::vector<BodyId> bodies;
         for (int i = 4; i >= 0; i--) {
@@ -872,7 +872,7 @@ TEST_SUITE("World triggers and events") {
     }
 
     TEST_CASE("contact normals point from a to b") {
-        World world = MakeWeightlessWorld(Dimensions::Three);
+        World world = MakeWeightlessWorld(WorldType::World3D);
         BodyId low = AddBody(world, BodyType::Dynamic, Vec3(), Ball());
         BodyId high = AddBody(world, BodyType::Dynamic, V(Unit{0}, Fraction(9, 10)), Cube());
         BodyId side = AddBody(world,
@@ -1012,7 +1012,7 @@ TEST_SUITE("World layers") {
 
 TEST_SUITE("World 2D") {
     TEST_CASE("bodies stay in the xy plane") {
-        World world = MakeWorld(Dimensions::Two);
+        World world = MakeWorld(WorldType::World2D);
         AddFloor(world);
         BodyDef def;
         def.position = V(Unit{0}, Unit{3}, Unit{7});
@@ -1071,7 +1071,7 @@ TEST_SUITE("World limits") {
     }
 
     TEST_CASE("a moving body stops at the edge of the world") {
-        World world = MakeWeightlessWorld(Dimensions::Three);
+        World world = MakeWeightlessWorld(WorldType::World3D);
         BodyId body = AddBody(world,
                               BodyType::Dynamic,
                               V(Unit{MAX_COORDINATE - 10}, Unit{10 - MAX_COORDINATE}),
@@ -1084,7 +1084,7 @@ TEST_SUITE("World limits") {
     }
 
     TEST_CASE("gravity cannot push a body past the speed limit") {
-        World world = MakeWorld(Dimensions::Three, V(Unit{0}, Unit{-MAX_SPEED}));
+        World world = MakeWorld(WorldType::World3D, V(Unit{0}, Unit{-MAX_SPEED}));
         BodyId body = AddBody(world, BodyType::Dynamic, Vec3(), Ball());
         Run(world, 1200);
         CHECK(world.GetBody(body).velocity.y == Unit{-MAX_SPEED});
@@ -1121,7 +1121,7 @@ TEST_SUITE("World limits") {
     }
 
     TEST_CASE("bodies flung at the speed limit stay within the limits") {
-        World world = MakeWorld(Dimensions::Three);
+        World world = MakeWorld(WorldType::World3D);
         ShapeDef wall =
             ShapeDef::Box(V(Unit{MAX_SHAPE_SIZE}, Unit{MAX_SHAPE_SIZE}, Unit{MAX_SHAPE_SIZE}));
         AddBody(world, BodyType::Static, V(Unit{0}, Unit{-MAX_SHAPE_SIZE}), wall);
@@ -1354,7 +1354,7 @@ TEST_SUITE("World sleeping") {
     }
 
     TEST_CASE("waking by hand moves a teleported body") {
-        World world = MakeWeightlessWorld(Dimensions::Three);
+        World world = MakeWeightlessWorld(WorldType::World3D);
         BodyId body = AddBody(world, BodyType::Dynamic, V(Unit{0}, Unit{0}), Ball());
         Run(world, 60);
         REQUIRE(world.GetBody(body).IsSleeping());

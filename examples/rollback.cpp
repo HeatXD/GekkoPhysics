@@ -34,7 +34,7 @@ void AddStatic(World& world, Vec3 position, Vec3 half_extents) {
 }
 
 void Build(Game& game) {
-    game.world = World(WorldDef{.dimensions = Dimensions::Two});
+    game.world = World(WorldDef{.type = WorldType::World2D});
     game.tick = 0;
     AddStatic(game.world, Vec3(Unit{0}, Unit{0} - HALF, Unit{0}), Vec3(Unit{12}, HALF, Unit{1}));
     AddStatic(game.world, Vec3(Unit{-12}, Unit{6}, Unit{0}), Vec3(HALF, Unit{6}, Unit{1}));

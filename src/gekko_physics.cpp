@@ -734,7 +734,7 @@ void World::SetGravity(const Vec3& gravity) {
 }
 
 bool World::IsPlanar() const {
-    return _def.dimensions == Dimensions::Two;
+    return _def.type == WorldType::World2D;
 }
 
 void World::Save(Vec<uint8_t>& out) const {

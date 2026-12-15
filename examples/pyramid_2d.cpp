@@ -17,7 +17,7 @@ void Drop(World& world, const Vec3& position, const ShapeDef& shape) {
 }
 
 void BuildPyramid(World& world) {
-    world = World(WorldDef{.dimensions = Dimensions::Two});
+    world = World(WorldDef{.type = WorldType::World2D});
 
     BodyDef floor;
     floor.type = BodyType::Static;
