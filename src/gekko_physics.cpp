@@ -2,6 +2,8 @@
 
 #include "gekko_algo.h"
 
+#include <algorithm>
+
 namespace GekkoPhysics {
 void World::SetOrientation(const Vec3& up) {
     _up = up;
@@ -289,15 +291,19 @@ void World::ResolveCollisions() {
     // Precompute target separation for each contact so we can
     // re-evaluate effective depth each iteration as positions change.
     // target = (b.pos - a.pos).Dot(normal) + depth  (projection at zero-overlap)
-    Vec<Unit> targets;
+    Vec<Unit>& targets = _contact_targets;
+    targets.clear();
+    _contact_bodies.resize(size_t(_contacts.size()) * 2);
     for (uint32_t i = 0; i < _contacts.size(); i++) {
         const ContactPair& contact = _contacts[i];
         if (contact.is_trigger) {
             targets.push_back(zero);
             continue;
         }
-        const Body& a = _bodies.get(contact.body_a);
-        const Body& b = _bodies.get(contact.body_b);
+        _contact_bodies[i * 2] = &_bodies.get(contact.body_a);
+        _contact_bodies[i * 2 + 1] = &_bodies.get(contact.body_b);
+        const Body& a = *_contact_bodies[i * 2];
+        const Body& b = *_contact_bodies[i * 2 + 1];
         Unit proj = (b.position - a.position).Dot(contact.normal);
         targets.push_back(proj + contact.depth);
     }
@@ -309,8 +315,8 @@ void World::ResolveCollisions() {
             if (contact.is_trigger)
                 continue;
 
-            Body& a = _bodies.get(contact.body_a);
-            Body& b = _bodies.get(contact.body_b);
+            Body& a = *_contact_bodies[i * 2];
+            Body& b = *_contact_bodies[i * 2 + 1];
 
             // Recompute effective depth from current positions
             Unit current_proj = (b.position - a.position).Dot(contact.normal);
@@ -340,8 +346,8 @@ void World::ResolveCollisions() {
         if (contact.is_trigger)
             continue;
 
-        Body& a = _bodies.get(contact.body_a);
-        Body& b = _bodies.get(contact.body_b);
+        Body& a = *_contact_bodies[i * 2];
+        Body& b = *_contact_bodies[i * 2 + 1];
 
         Unit v_rel_n = (a.velocity - b.velocity).Dot(contact.normal);
         if (v_rel_n <= zero)
@@ -517,46 +523,33 @@ static constexpr uint8_t ShapePair(uint8_t a, uint8_t b) {
     return (a << 2) | b;
 }
 
-CollisionResult
-World::CollideShapes(const Shape& a, const Body& body_a, const Shape& b, const Body& body_b) const {
+CollisionResult World::CollideShapes(const WorldShape& a, const WorldShape& b) {
     // normalize order so first.type <= second.type (OBB=1 < Sphere=2 < Capsule=3)
     bool swapped = a.type > b.type;
-    const Shape& first = swapped ? b : a;
-    const Shape& second = swapped ? a : b;
-    const Body& first_body = swapped ? body_b : body_a;
-    const Body& second_body = swapped ? body_a : body_b;
+    const WorldShape& first = swapped ? b : a;
+    const WorldShape& second = swapped ? a : b;
 
     CollisionResult result;
     switch (ShapePair(first.type, second.type)) {
     case ShapePair(Shape::OBB, Shape::OBB): {
-        result = Algo::CollideOBBs(WorldOBB(_obbs.get(first.shape_type_id), first_body),
-                                   WorldOBB(_obbs.get(second.shape_type_id), second_body));
+        result = Algo::CollideOBBs(first.obb, second.obb);
     } break;
     case ShapePair(Shape::OBB, Shape::Sphere): {
-        result =
-            Algo::CollideSphereOBB(WorldSphere(_spheres.get(second.shape_type_id), second_body),
-                                   WorldOBB(_obbs.get(first.shape_type_id), first_body));
+        result = Algo::CollideSphereOBB(second.sphere, first.obb);
         swapped = !swapped;
     } break;
     case ShapePair(Shape::OBB, Shape::Capsule): {
-        result =
-            Algo::CollideCapsuleOBB(WorldCapsule(_capsules.get(second.shape_type_id), second_body),
-                                    WorldOBB(_obbs.get(first.shape_type_id), first_body));
+        result = Algo::CollideCapsuleOBB(second.capsule, first.obb);
         swapped = !swapped;
     } break;
     case ShapePair(Shape::Sphere, Shape::Sphere): {
-        result = Algo::CollideSpheres(WorldSphere(_spheres.get(first.shape_type_id), first_body),
-                                      WorldSphere(_spheres.get(second.shape_type_id), second_body));
+        result = Algo::CollideSpheres(first.sphere, second.sphere);
     } break;
     case ShapePair(Shape::Sphere, Shape::Capsule): {
-        result = Algo::CollideSphereCapsule(
-            WorldSphere(_spheres.get(first.shape_type_id), first_body),
-            WorldCapsule(_capsules.get(second.shape_type_id), second_body));
+        result = Algo::CollideSphereCapsule(first.sphere, second.capsule);
     } break;
     case ShapePair(Shape::Capsule, Shape::Capsule): {
-        result =
-            Algo::CollideCapsules(WorldCapsule(_capsules.get(first.shape_type_id), first_body),
-                                  WorldCapsule(_capsules.get(second.shape_type_id), second_body));
+        result = Algo::CollideCapsules(first.capsule, second.capsule);
     } break;
     default:
         return result;
@@ -567,69 +560,23 @@ World::CollideShapes(const Shape& a, const Body& body_a, const Shape& b, const B
     return result;
 }
 
-AABB World::ComputeShapeGroupAABB(const ShapeGroup& group, const Body& body) const {
-    AABB result;
-    bool first = true;
-
-    if (group.link_shapes == INVALID_ID)
-        return result;
-    const auto& link = _links.get(group.link_shapes);
-
-    for (size_t i = 0; i < Link::NUM_LINKS; i++) {
-        Identifier shape_id = link.children[i];
-        if (shape_id == INVALID_ID)
-            continue;
-        if (!_shapes.contains(shape_id))
-            continue;
-
-        const auto& shape = _shapes.get(shape_id);
-        AABB shape_aabb;
-
-        switch (shape.type) {
-        case Shape::Sphere:
-            shape_aabb = Algo::ComputeAABB(WorldSphere(_spheres.get(shape.shape_type_id), body));
-            break;
-        case Shape::Capsule:
-            shape_aabb = Algo::ComputeAABB(WorldCapsule(_capsules.get(shape.shape_type_id), body));
-            break;
-        case Shape::OBB:
-            shape_aabb = Algo::ComputeAABB(WorldOBB(_obbs.get(shape.shape_type_id), body));
-            break;
-        default:
-            continue;
-        }
-
-        if (first) {
-            result = shape_aabb;
-            first = false;
-        } else {
-            result = Algo::UnionAABB(result, shape_aabb);
-        }
-    }
-
-    return result;
-}
-
 void World::CheckCollisions() {
     _contacts.clear();
     _group_aabbs.clear();
 
     BuildGroupAABBs();
+    SortSweepOrder();
+    FindOverlappingPairs();
 
-    for (uint32_t i = 0; i < _group_aabbs.size(); i++) {
-        const ShapeGroup& group_a = _shape_groups.get(_group_aabbs[i].group_id);
-        for (uint32_t j = i + 1; j < _group_aabbs.size(); j++) {
-            const ShapeGroup& group_b = _shape_groups.get(_group_aabbs[j].group_id);
-
-            if (!BroadphaseFilter(group_a, group_b, _group_aabbs[i].aabb, _group_aabbs[j].aabb))
-                continue;
-
-            NarrowphaseGroupPair(group_a, group_b);
-        }
+    for (uint64_t pair : _pairs) {
+        const GroupAABB& first = _group_aabbs[uint32_t(pair >> 32)];
+        const GroupAABB& second = _group_aabbs[uint32_t(pair)];
+        NarrowphaseGroupPair(first, second);
     }
 }
 
 void World::BuildGroupAABBs() {
+    _world_shapes.clear();
     const uint32_t group_count = _shape_groups.active_size();
     for (uint32_t i = 0; i < group_count; i++) {
         Identifier group_id = _shape_groups.entity_id(i);
@@ -638,54 +585,118 @@ void World::BuildGroupAABBs() {
 
         GroupAABB group_aabb;
         group_aabb.group_id = group_id;
-        group_aabb.aabb = ComputeShapeGroupAABB(group, body);
+        group_aabb.owner_body = group.owner_body;
+        group_aabb.layer = group.layer;
+        group_aabb.mask = group.mask;
+        group_aabb.is_static = body.is_static;
+        group_aabb.is_trigger = group.is_trigger;
+        group_aabb.first_shape = _world_shapes.size();
+
+        if (group.link_shapes != INVALID_ID) {
+            const Link& link = _links.get(group.link_shapes);
+            for (size_t child = 0; child < Link::NUM_LINKS; child++) {
+                Identifier shape_id = link.children[child];
+                if (shape_id == INVALID_ID || !_shapes.contains(shape_id))
+                    continue;
+
+                const Shape& shape = _shapes.get(shape_id);
+                WorldShape world_shape;
+                world_shape.shape_id = shape_id;
+                world_shape.type = shape.type;
+                AABB shape_aabb;
+                switch (shape.type) {
+                case Shape::Sphere:
+                    world_shape.sphere = WorldSphere(_spheres.get(shape.shape_type_id), body);
+                    shape_aabb = Algo::ComputeAABB(world_shape.sphere);
+                    break;
+                case Shape::Capsule:
+                    world_shape.capsule = WorldCapsule(_capsules.get(shape.shape_type_id), body);
+                    shape_aabb = Algo::ComputeAABB(world_shape.capsule);
+                    break;
+                case Shape::OBB:
+                    world_shape.obb = WorldOBB(_obbs.get(shape.shape_type_id), body);
+                    shape_aabb = Algo::ComputeAABB(world_shape.obb);
+                    break;
+                default:
+                    continue;
+                }
+
+                group_aabb.aabb = group_aabb.shape_count == 0
+                                      ? shape_aabb
+                                      : Algo::UnionAABB(group_aabb.aabb, shape_aabb);
+                group_aabb.shape_count++;
+                _world_shapes.push_back(world_shape);
+            }
+        }
         _group_aabbs.push_back(group_aabb);
     }
 }
 
-bool World::BroadphaseFilter(const ShapeGroup& group_a,
-                             const ShapeGroup& group_b,
-                             const AABB& aabb_a,
-                             const AABB& aabb_b) const {
-    if (group_a.owner_body == group_b.owner_body)
-        return false;
-    if ((group_a.layer & group_b.mask) == 0 || (group_b.layer & group_a.mask) == 0)
-        return false;
-    if (_bodies.get(group_a.owner_body).is_static && _bodies.get(group_b.owner_body).is_static)
-        return false;
-    if (!Algo::OverlapAABB(aabb_a, aabb_b))
-        return false;
-    return true;
+void World::SortSweepOrder() {
+    const uint32_t count = _group_aabbs.size();
+    if (_sweep_order.size() != count) {
+        _sweep_order.clear();
+        for (uint32_t i = 0; i < count; i++) {
+            _sweep_order.push_back(i);
+        }
+    }
+
+    auto before = [this](uint32_t a, uint32_t b) {
+        Unit min_a = _group_aabbs[a].aabb.min.x;
+        Unit min_b = _group_aabbs[b].aabb.min.x;
+        return min_a < min_b || (min_a == min_b && a < b);
+    };
+
+    for (uint32_t i = 1; i < count; i++) {
+        uint32_t index = _sweep_order[i];
+        uint32_t j = i;
+        while (j > 0 && before(index, _sweep_order[j - 1])) {
+            _sweep_order[j] = _sweep_order[j - 1];
+            j--;
+        }
+        _sweep_order[j] = index;
+    }
 }
 
-void World::NarrowphaseGroupPair(const ShapeGroup& group_a, const ShapeGroup& group_b) {
-    if (group_a.link_shapes == INVALID_ID || group_b.link_shapes == INVALID_ID)
-        return;
-
-    const auto& link_a = _links.get(group_a.link_shapes);
-    const auto& link_b = _links.get(group_b.link_shapes);
-    const Body& body_a = _bodies.get(group_a.owner_body);
-    const Body& body_b = _bodies.get(group_b.owner_body);
-
-    for (size_t shape_idx_a = 0; shape_idx_a < Link::NUM_LINKS; shape_idx_a++) {
-        Identifier shape_a_id = link_a.children[shape_idx_a];
-        if (shape_a_id == INVALID_ID || !_shapes.contains(shape_a_id))
-            continue;
-        const auto& shape_a = _shapes.get(shape_a_id);
-
-        for (size_t shape_idx_b = 0; shape_idx_b < Link::NUM_LINKS; shape_idx_b++) {
-            Identifier shape_b_id = link_b.children[shape_idx_b];
-            if (shape_b_id == INVALID_ID || !_shapes.contains(shape_b_id))
+void World::FindOverlappingPairs() {
+    _pairs.clear();
+    const uint32_t count = _sweep_order.size();
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t a = _sweep_order[i];
+        const GroupAABB& group_a = _group_aabbs[a];
+        for (uint32_t j = i + 1; j < count; j++) {
+            uint32_t b = _sweep_order[j];
+            const GroupAABB& group_b = _group_aabbs[b];
+            if (group_a.aabb.max.x < group_b.aabb.min.x) {
+                break;
+            }
+            if (group_a.owner_body == group_b.owner_body ||
+                (group_a.is_static && group_b.is_static) || (group_a.layer & group_b.mask) == 0 ||
+                (group_b.layer & group_a.mask) == 0 ||
+                !Algo::OverlapAABB(group_a.aabb, group_b.aabb)) {
                 continue;
-            const auto& shape_b = _shapes.get(shape_b_id);
+            }
+            uint64_t low = a < b ? a : b;
+            uint64_t high = a < b ? b : a;
+            _pairs.push_back((low << 32) | high);
+        }
+    }
+    std::sort(_pairs.begin(), _pairs.end());
+}
 
-            auto result = CollideShapes(shape_a, body_a, shape_b, body_b);
+void World::NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& group_b) {
+    for (uint32_t a = 0; a < group_a.shape_count; a++) {
+        const WorldShape& shape_a = _world_shapes[group_a.first_shape + a];
+        for (uint32_t b = 0; b < group_b.shape_count; b++) {
+            const WorldShape& shape_b = _world_shapes[group_b.first_shape + b];
+
+            CollisionResult result = CollideShapes(shape_a, shape_b);
             if (result.hit) {
                 ContactPair contact;
                 contact.body_a = group_a.owner_body;
                 contact.body_b = group_b.owner_body;
-                contact.shape_a = shape_a_id;
-                contact.shape_b = shape_b_id;
+                contact.shape_a = shape_a.shape_id;
+                contact.shape_b = shape_b.shape_id;
                 contact.normal = result.normal;
                 contact.point = result.point;
                 contact.depth = result.depth;

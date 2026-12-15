@@ -4,6 +4,8 @@
 #include "gekko_ds.h"
 #include "gekko_shapes.h"
 
+#include <vector>
+
 namespace GekkoPhysics {
 using Identifier = int16_t;
 using namespace GekkoDS;
@@ -78,12 +80,32 @@ class World {
     Unit _update_rate{60};
     uint8_t _solver_iterations = 4;
 
+    struct WorldShape {
+        Identifier shape_id = INVALID_ID;
+        Shape::Type type = Shape::None;
+        Sphere sphere;
+        OBB obb;
+        Capsule capsule;
+    };
+
     struct GroupAABB {
         Identifier group_id = INVALID_ID;
+        Identifier owner_body = INVALID_ID;
+        uint32_t layer = 0;
+        uint32_t mask = 0;
+        uint32_t first_shape = 0;
+        uint32_t shape_count = 0;
+        bool is_static = false;
+        bool is_trigger = false;
         AABB aabb;
     };
 
     Vec<GroupAABB> _group_aabbs;
+    Vec<WorldShape> _world_shapes;
+    std::vector<Body*> _contact_bodies;
+    Vec<uint32_t> _sweep_order;
+    Vec<uint64_t> _pairs;
+    Vec<Unit> _contact_targets;
 
     DebugDraw* _debug_draw = nullptr;
 
@@ -139,13 +161,9 @@ class World {
     void CheckCollisions();
     void ResolveCollisions();
     void BuildGroupAABBs();
-    bool BroadphaseFilter(const ShapeGroup& group_a,
-                          const ShapeGroup& group_b,
-                          const AABB& aabb_a,
-                          const AABB& aabb_b) const;
-    void NarrowphaseGroupPair(const ShapeGroup& group_a, const ShapeGroup& group_b);
-    CollisionResult
-    CollideShapes(const Shape& a, const Body& body_a, const Shape& b, const Body& body_b) const;
-    AABB ComputeShapeGroupAABB(const ShapeGroup& group, const Body& body) const;
+    void SortSweepOrder();
+    void FindOverlappingPairs();
+    void NarrowphaseGroupPair(const GroupAABB& group_a, const GroupAABB& group_b);
+    static CollisionResult CollideShapes(const WorldShape& a, const WorldShape& b);
 };
 } // namespace GekkoPhysics
