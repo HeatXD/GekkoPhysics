@@ -517,9 +517,9 @@ class World {
     DebugDraw* _debug_draw = nullptr;
 
     void Save(Vec<uint8_t>& out) const;
-    bool IsPlanar() const;
+    inline bool IsPlanar() const;
     Vec3 QueryPoint(const Vec3& point) const;
-    WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;
+    inline WorldShape MakeWorldShape(const Shape& shape, const Body& body) const;
     WorldShape
     MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rotation) const;
     bool CastWorldShape(const WorldShape& query,
@@ -540,8 +540,8 @@ class World {
                      Visit&& visit) const;
     void SaveSection(StateWriter& writer, uint32_t section, uint32_t first, uint32_t end) const;
     void SaveChunks(StateWriter& writer, uint32_t section, uint32_t chunks) const;
-    uint32_t Threads() const;
-    uint32_t TaskCount() const;
+    inline uint32_t Threads() const;
+    inline uint32_t TaskCount() const;
     template <typename Task> void Parallel(uint32_t task_count, Task&& task) const;
     void BuildProxies();
     void SortSweepOrder();
@@ -569,7 +569,7 @@ class World {
     void RemoveGroupShapes(ShapeGroup& group);
     template <typename Match> void DropContacts(Match match);
     static CollisionResult Collide(const WorldShape& a, const WorldShape& b, bool planar);
-    static AABB ComputeAABB(const WorldShape& shape);
+    static inline AABB ComputeAABB(const WorldShape& shape);
     static RayCastResult CastRay(const WorldShape& shape, const Vec3& from, const Vec3& to);
     static WorldShape Translate(const WorldShape& shape, const Vec3& offset);
     static Unit Thickness(const WorldShape& shape);
