@@ -45,7 +45,11 @@ for (int tick = 0; tick < 60; tick++) {
 Unit height = world.GetBody(id).position.y;
 ```
 
-`WorldDef` picks 2D or 3D, gravity and the tick rate. `World::Save` and `World::Load` write and read the whole state, which is all a rollback needs.
+`WorldDef` picks 2D or 3D, gravity and the tick rate. Bodies are static, kinematic or dynamic, with mass, friction, restitution, layers and triggers. `GetContacts`, `GetContactBegins` and `GetContactEnds` report what touches. `RayCast`, `OverlapShape` and `ShapeCast` query the world, and `MoveAndSlide` moves a character the way Godot's `CharacterBody` does. Bodies that come to rest sleep until something hits them.
+
+`World::Save` writes the whole state as compact bytes and `World::Load` reads it back, which is all a rollback needs. `Load` refuses anything that is not a valid save, and `Checksum` hashes the state with xxHash to compare worlds between players.
+
+Positions are limited to ±2^20 units, speeds to 2^16 units per second and shape sizes to 2^10 units, so no product overflows; the world clamps to these limits rather than breaking.
 
 ## Examples
 
@@ -109,22 +113,26 @@ build/examples/example_test_scene
 
 ## Performance
 
-`GekkoPhysicsBenchmark --ticks=300 --max=1000`, Release, AMD Ryzen 7 5800X, single-threaded. Every tick saves, loads and steps the world, like a rollback would. Times are averages per tick.
+`GekkoPhysicsBenchmark --ticks=300 --max=1000`, Release, AMD Ryzen 7 5800X, single-threaded. Every tick saves, loads and steps the world, like a rollback would. Times are averages per tick over the first five seconds, while the scenes are still falling and settling.
 
-| Scene | Bodies | Step �s | Save �s | Load �s | Save size |
+| Scene | Bodies | Step µs | Save µs | Load µs | Save size |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 2D spheres | 100 | 108 | 43 | 17 | 51 KB |
-| 2D spheres | 250 | 272 | 83 | 16 | 130 KB |
-| 2D spheres | 500 | 605 | 130 | 23 | 263 KB |
-| 2D spheres | 1000 | 1214 | 189 | 51 | 530 KB |
-| 2D boxes | 100 | 124 | 30 | 4 | 49 KB |
-| 2D boxes | 250 | 335 | 24 | 5 | 122 KB |
-| 2D boxes | 500 | 637 | 69 | 10 | 241 KB |
-| 2D boxes | 1000 | 1208 | 52 | 22 | 484 KB |
-| 3D mixed | 100 | 170 | 6 | 2 | 49 KB |
-| 3D mixed | 250 | 459 | 21 | 5 | 123 KB |
-| 3D mixed | 500 | 990 | 18 | 8 | 248 KB |
-| 3D mixed | 1000 | 2152 | 79 | 20 | 499 KB |
+| 2D spheres | 100 | 57 | 29 | 59 | 10 KB |
+| 2D spheres | 250 | 160 | 62 | 81 | 27 KB |
+| 2D spheres | 500 | 346 | 105 | 97 | 57 KB |
+| 2D spheres | 1000 | 695 | 203 | 169 | 117 KB |
+| 2D boxes | 100 | 33 | 18 | 17 | 9 KB |
+| 2D boxes | 250 | 122 | 47 | 39 | 24 KB |
+| 2D boxes | 500 | 279 | 93 | 78 | 49 KB |
+| 2D boxes | 1000 | 594 | 187 | 158 | 102 KB |
+| 3D mixed | 100 | 31 | 20 | 16 | 10 KB |
+| 3D mixed | 250 | 117 | 51 | 42 | 27 KB |
+| 3D mixed | 500 | 344 | 104 | 86 | 56 KB |
+| 3D mixed | 1000 | 1118 | 215 | 179 | 115 KB |
+
+Once a pile comes to rest it falls asleep. The same 1000-body scenes step in 208 µs (2D spheres), 204 µs (2D boxes) and 397 µs (3D mixed) after twenty seconds.
+
+Queries against the 1000-body scenes, per query: a ray across the scene takes 8 to 10 µs, a sphere overlap 4 to 5 µs and a sphere cast 6 to 7 µs.
 
 ## License
 
