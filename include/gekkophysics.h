@@ -389,12 +389,27 @@ class World {
     void DrawDebug() const;
 
   private:
+    // Spheres use center and radius, boxes center, rotation and extent as half extents, capsules
+    // center as start, extent as end and radius.
     struct WorldShape {
+        Mat3 rotation;
+        Vec3 center;
+        Vec3 extent;
+        Unit radius{0};
         ShapeId id = INVALID_ID;
         ShapeType type = ShapeType::Sphere;
-        GekkoPhysics::Sphere sphere;
-        OBB box;
-        GekkoPhysics::Capsule capsule;
+
+        GekkoPhysics::Sphere AsSphere() const {
+            return GekkoPhysics::Sphere{center, radius};
+        }
+
+        OBB AsBox() const {
+            return OBB{center, extent, rotation};
+        }
+
+        GekkoPhysics::Capsule AsCapsule() const {
+            return GekkoPhysics::Capsule{center, extent, radius};
+        }
     };
 
     struct Proxy {
@@ -404,6 +419,7 @@ class World {
         uint32_t mask = 0;
         uint32_t first_shape = 0;
         uint32_t shape_count = 0;
+        uint32_t body_index = 0;
         BodyType body_type = BodyType::Static;
         bool is_awake = false;
         bool is_trigger = false;
@@ -449,6 +465,7 @@ class World {
     Vec<WorldShape> _world_shapes;
     Vec<AABB> _shape_bounds;
     Vec<uint32_t> _shape_proxies;
+    std::vector<uint32_t> _shape_slots;
     Vec<uint32_t> _sweep_order;
     Vec<int64_t> _proxy_sizes;
     std::vector<GridEntry> _grid_entries;

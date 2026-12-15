@@ -956,23 +956,25 @@ void World::IntegratePositions(Unit dt) {
 World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) const {
     WorldShape world;
     world.type = shape.type;
-    Vec3 center = body.rotation.TransformPoint(shape.center, body.position);
+    const bool turned = !(body.rotation == Mat3());
+    Vec3 center = turned ? body.rotation.TransformPoint(shape.center, body.position)
+                         : body.position + shape.center;
     switch (shape.type) {
     case ShapeType::Sphere:
-        world.sphere.center = center;
-        world.sphere.radius = shape.radius;
+        world.center = center;
+        world.radius = shape.radius;
         break;
     case ShapeType::Box:
-        world.box.center = center;
-        world.box.rotation = body.rotation * shape.rotation;
-        world.box.half_extents = shape.half_extents;
+        world.center = center;
+        world.rotation = turned ? body.rotation * shape.rotation : shape.rotation;
+        world.extent = shape.half_extents;
         break;
     case ShapeType::Capsule: {
-        Vec3 axis = (body.rotation * shape.rotation).cols[1];
+        Vec3 axis = turned ? (body.rotation * shape.rotation).cols[1] : shape.rotation.cols[1];
         Vec3 half_segment = axis * (shape.height / Unit{2} - shape.radius);
-        world.capsule.start = center - half_segment;
-        world.capsule.end = center + half_segment;
-        world.capsule.radius = shape.radius;
+        world.center = center - half_segment;
+        world.extent = center + half_segment;
+        world.radius = shape.radius;
     } break;
     }
     return world;
@@ -980,37 +982,54 @@ World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) co
 
 void World::BuildProxies() {
     _proxies.clear();
-    _world_shapes.clear();
-    _shape_bounds.clear();
-    _shape_proxies.clear();
-    const uint32_t count = _groups.active_size();
+    _shape_slots.clear();
+    const uint32_t group_count = _groups.active_size();
     const ShapeGroup* groups = _groups.begin();
-    for (uint32_t i = 0; i < count; i++) {
+    for (uint32_t i = 0; i < group_count; i++) {
         const ShapeGroup& group = groups[i];
         if (!group.enabled || group.first_shape == INVALID_ID) {
             continue;
         }
-        const Body& body = _bodies.get(group.body);
+        const uint32_t body_index = _bodies.dense_index(group.body);
+        const Body& body = _bodies.begin()[body_index];
         Proxy proxy;
         proxy.body = group.body;
         proxy.group = _groups.entity_id(i);
         proxy.layer = group.layer;
         proxy.mask = group.mask;
-        proxy.first_shape = _world_shapes.size();
+        proxy.first_shape = _shape_slots.size();
+        proxy.body_index = body_index;
         proxy.body_type = body.type;
         proxy.is_awake = body.IsAwakeDynamic() || body.type == BodyType::Kinematic;
         proxy.is_trigger = group.is_trigger;
         for (ShapeId id = group.first_shape; id != INVALID_ID; id = _shapes.get(id).next_shape) {
-            WorldShape world = MakeWorldShape(_shapes.get(id), body);
-            world.id = id;
-            AABB bounds = ComputeAABB(world);
-            proxy.bounds = proxy.shape_count == 0 ? bounds : Algo::UnionAABB(proxy.bounds, bounds);
+            _shape_slots.push_back(_shapes.dense_index(id));
             proxy.shape_count++;
-            _world_shapes.push_back(world);
-            _shape_bounds.push_back(bounds);
-            _shape_proxies.push_back(_proxies.size());
         }
         _proxies.push_back(proxy);
+    }
+
+    const uint32_t slot_count = _shape_slots.size();
+    _world_shapes.resize(slot_count);
+    _shape_bounds.resize(slot_count);
+    _shape_proxies.resize(slot_count);
+    const Body* bodies = _bodies.begin();
+    const Shape* shapes = _shapes.begin();
+    for (uint32_t p = 0; p < _proxies.size(); p++) {
+        Proxy& proxy = _proxies[p];
+        const Body& body = bodies[proxy.body_index];
+        for (uint32_t slot = proxy.first_shape; slot < proxy.first_shape + proxy.shape_count;
+             slot++) {
+            const uint32_t index = _shape_slots[slot];
+            WorldShape& world = _world_shapes[slot];
+            world = MakeWorldShape(shapes[index], body);
+            world.id = _shapes.entity_id(index);
+            _shape_bounds[slot] = ComputeAABB(world);
+            _shape_proxies[slot] = p;
+            proxy.bounds = slot == proxy.first_shape
+                               ? _shape_bounds[slot]
+                               : Algo::UnionAABB(proxy.bounds, _shape_bounds[slot]);
+        }
     }
 }
 
@@ -1227,23 +1246,23 @@ CollisionResult World::Collide(const WorldShape& a, const WorldShape& b, bool pl
     CollisionResult result;
     switch (TypePair(first.type, second.type)) {
     case TypePair(ShapeType::Sphere, ShapeType::Sphere):
-        result = Algo::CollideSpheres(first.sphere, second.sphere);
+        result = Algo::CollideSpheres(first.AsSphere(), second.AsSphere());
         break;
     case TypePair(ShapeType::Sphere, ShapeType::Box):
-        result = Algo::CollideSphereOBB(first.sphere, second.box);
+        result = Algo::CollideSphereOBB(first.AsSphere(), second.AsBox());
         break;
     case TypePair(ShapeType::Sphere, ShapeType::Capsule):
-        result = Algo::CollideSphereCapsule(first.sphere, second.capsule);
+        result = Algo::CollideSphereCapsule(first.AsSphere(), second.AsCapsule());
         break;
     case TypePair(ShapeType::Box, ShapeType::Box):
-        result = Algo::CollideOBBs(first.box, second.box, planar);
+        result = Algo::CollideOBBs(first.AsBox(), second.AsBox(), planar);
         break;
     case TypePair(ShapeType::Box, ShapeType::Capsule):
-        result = Algo::CollideCapsuleOBB(second.capsule, first.box);
+        result = Algo::CollideCapsuleOBB(second.AsCapsule(), first.AsBox());
         swapped = !swapped;
         break;
     case TypePair(ShapeType::Capsule, ShapeType::Capsule):
-        result = Algo::CollideCapsules(first.capsule, second.capsule);
+        result = Algo::CollideCapsules(first.AsCapsule(), second.AsCapsule());
         break;
     default:
         return result;
@@ -1258,47 +1277,46 @@ CollisionResult World::Collide(const WorldShape& a, const WorldShape& b, bool pl
 AABB World::ComputeAABB(const WorldShape& shape) {
     switch (shape.type) {
     case ShapeType::Sphere:
-        return Algo::ComputeAABB(shape.sphere);
+        return Algo::ComputeAABB(shape.AsSphere());
     case ShapeType::Box:
-        return Algo::ComputeAABB(shape.box);
+        return Algo::ComputeAABB(shape.AsBox());
     case ShapeType::Capsule:
         break;
     }
-    return Algo::ComputeAABB(shape.capsule);
+    return Algo::ComputeAABB(shape.AsCapsule());
 }
 
 RayCastResult World::CastRay(const WorldShape& shape, const Vec3& from, const Vec3& to) {
     switch (shape.type) {
     case ShapeType::Sphere:
-        return Algo::RayCastSphere(from, to, shape.sphere);
+        return Algo::RayCastSphere(from, to, shape.AsSphere());
     case ShapeType::Box:
-        return Algo::RayCastOBB(from, to, shape.box);
+        return Algo::RayCastOBB(from, to, shape.AsBox());
     case ShapeType::Capsule:
         break;
     }
-    return Algo::RayCastCapsule(from, to, shape.capsule);
+    return Algo::RayCastCapsule(from, to, shape.AsCapsule());
 }
 
 World::WorldShape World::Translate(const WorldShape& shape, const Vec3& offset) {
     WorldShape moved = shape;
-    moved.sphere.center += offset;
-    moved.box.center += offset;
-    moved.capsule.start += offset;
-    moved.capsule.end += offset;
+    moved.center += offset;
+    if (shape.type == ShapeType::Capsule) {
+        moved.extent += offset;
+    }
     return moved;
 }
 
 Unit World::Thickness(const WorldShape& shape) {
     switch (shape.type) {
     case ShapeType::Sphere:
-        return shape.sphere.radius;
+        return shape.radius;
     case ShapeType::Box:
-        return std::min(
-            {shape.box.half_extents.x, shape.box.half_extents.y, shape.box.half_extents.z});
+        return std::min({shape.extent.x, shape.extent.y, shape.extent.z});
     case ShapeType::Capsule:
         break;
     }
-    return shape.capsule.radius;
+    return shape.radius;
 }
 
 void World::FindContacts() {
@@ -1880,18 +1898,16 @@ void World::DrawDebug() const {
             }
             switch (world.type) {
             case ShapeType::Sphere:
-                _debug_draw->DrawSphere(world.sphere.center.AsFloat(),
-                                        static_cast<float>(world.sphere.radius));
+                _debug_draw->DrawSphere(world.center.AsFloat(), static_cast<float>(world.radius));
                 break;
             case ShapeType::Box:
-                _debug_draw->DrawBox(world.box.center.AsFloat(),
-                                     world.box.half_extents.AsFloat(),
-                                     world.box.rotation.AsFloat());
+                _debug_draw->DrawBox(
+                    world.center.AsFloat(), world.extent.AsFloat(), world.rotation.AsFloat());
                 break;
             case ShapeType::Capsule:
-                _debug_draw->DrawCapsule(world.capsule.start.AsFloat(),
-                                         world.capsule.end.AsFloat(),
-                                         static_cast<float>(world.capsule.radius));
+                _debug_draw->DrawCapsule(world.center.AsFloat(),
+                                         world.extent.AsFloat(),
+                                         static_cast<float>(world.radius));
                 break;
             }
         });
