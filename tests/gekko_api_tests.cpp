@@ -14,7 +14,9 @@ static_assert(std::is_aggregate_v<BodyDef>);
 static_assert(std::is_aggregate_v<ShapeDef>);
 static_assert(std::is_aggregate_v<MoveDef>);
 static_assert(std::is_aggregate_v<QueryFilter>);
+static_assert(std::is_aggregate_v<ShapeGroupDef>);
 static_assert(std::ranges::forward_range<ShapeList>);
+static_assert(std::ranges::forward_range<GroupList>);
 
 namespace {
 const Unit HALF = Unit{1} / Unit{2};
@@ -54,17 +56,21 @@ TEST_SUITE("API") {
         CHECK(world.GetBody(body).manual);
         CHECK(world.GetBody(body).can_sleep);
 
-        ShapeId shape = world.AddShape(body,
-                                       {
-                                           .type = ShapeType::Sphere,
-                                           .radius = HALF,
-                                           .layer = 2,
-                                           .is_trigger = true,
-                                       });
+        ShapeGroupId group = world.AddShapeGroup(body, {.layer = 2, .is_trigger = true});
+        CHECK(world.GetShapeGroup(group).layer == 2);
+        CHECK(world.GetShapeGroup(group).mask == ALL_LAYERS);
+        CHECK(world.GetShapeGroup(group).is_trigger);
+        CHECK(world.GetShapeGroup(group).enabled);
+
+        ShapeId shape = world.AddGroupShape(group,
+                                            {
+                                                .type = ShapeType::Sphere,
+                                                .radius = HALF,
+                                                .friction = Unit{1},
+                                            });
         CHECK(world.GetShape(shape).radius == HALF);
-        CHECK(world.GetShape(shape).layer == 2);
-        CHECK(world.GetShape(shape).mask == ALL_LAYERS);
-        CHECK(world.GetShape(shape).is_trigger);
+        CHECK(world.GetShape(shape).friction == Unit{1});
+        CHECK(world.GetShape(shape).group == group);
 
         MoveDef move{.snap_length = Unit{0}};
         CHECK(move.floor_max_angle == 45);

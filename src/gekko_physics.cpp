@@ -40,7 +40,7 @@ uint64_t PairKey(ShapeId a, ShapeId b) {
     return (low << 32) | high;
 }
 
-const uint64_t SAVE_VERSION = 2;
+const uint64_t SAVE_VERSION = 3;
 const uint32_t MAX_SAVED_CONTACTS = 1u << 24;
 
 void WriteUnit(StateWriter& writer, Unit value) {
@@ -104,7 +104,7 @@ void WriteBody(StateWriter& writer, const Body& body) {
     WriteUnit(writer, body.gravity_scale);
     WriteUnit(writer, body.linear_damping);
     writer.Write(body.user_data);
-    WriteId(writer, body.first_shape);
+    WriteId(writer, body.first_group);
     writer.Write(uint64_t(body.type));
     writer.Write(body.can_sleep ? 1 : 0);
     writer.Write(body.manual ? 1 : 0);
@@ -120,12 +120,32 @@ void ReadBody(StateReader& reader, Body& body) {
     body.gravity_scale = ClampUnit(ReadUnit(reader), MAX_SPEED);
     body.linear_damping = clamp(ReadUnit(reader), ZERO, Unit{MAX_SPEED});
     body.user_data = reader.Read();
-    body.first_shape = ReadId(reader);
+    body.first_group = ReadId(reader);
     body.type = ReadEnum(reader, BodyType::Dynamic);
     body.can_sleep = reader.ReadCount(1) != 0;
     body.manual = reader.ReadCount(1) != 0 && body.type == BodyType::Kinematic;
     body.is_sleeping = reader.ReadCount(1) != 0;
     body.still_ticks = uint8_t(reader.ReadCount(SLEEP_TICKS));
+}
+
+void WriteGroup(StateWriter& writer, const ShapeGroup& group) {
+    WriteId(writer, group.body);
+    WriteId(writer, group.next_group);
+    WriteId(writer, group.first_shape);
+    writer.Write(group.layer);
+    writer.Write(group.mask);
+    writer.Write(group.is_trigger ? 1 : 0);
+    writer.Write(group.enabled ? 1 : 0);
+}
+
+void ReadGroup(StateReader& reader, ShapeGroup& group) {
+    group.body = ReadId(reader);
+    group.next_group = ReadId(reader);
+    group.first_shape = ReadId(reader);
+    group.layer = reader.ReadCount(UINT32_MAX);
+    group.mask = reader.ReadCount(UINT32_MAX);
+    group.is_trigger = reader.ReadCount(1) != 0;
+    group.enabled = reader.ReadCount(1) != 0;
 }
 
 void WriteShape(StateWriter& writer, const Shape& shape) {
@@ -137,11 +157,9 @@ void WriteShape(StateWriter& writer, const Shape& shape) {
     WriteUnit(writer, shape.friction);
     WriteUnit(writer, shape.restitution);
     WriteId(writer, shape.body);
+    WriteId(writer, shape.group);
     WriteId(writer, shape.next_shape);
-    writer.Write(shape.layer);
-    writer.Write(shape.mask);
     writer.Write(uint64_t(shape.type));
-    writer.Write(shape.is_trigger ? 1 : 0);
 }
 
 void ReadShape(StateReader& reader, Shape& shape) {
@@ -155,16 +173,16 @@ void ReadShape(StateReader& reader, Shape& shape) {
     shape.friction = clamp(ReadUnit(reader), ZERO, Unit{MAX_SHAPE_SIZE});
     shape.restitution = clamp(ReadUnit(reader), ZERO, ONE);
     shape.body = ReadId(reader);
+    shape.group = ReadId(reader);
     shape.next_shape = ReadId(reader);
-    shape.layer = reader.ReadCount(UINT32_MAX);
-    shape.mask = reader.ReadCount(UINT32_MAX);
     shape.type = ReadEnum(reader, ShapeType::Capsule);
-    shape.is_trigger = reader.ReadCount(1) != 0;
 }
 
 void WriteContact(StateWriter& writer, const Contact& contact) {
     WriteId(writer, contact.body_a);
     WriteId(writer, contact.body_b);
+    WriteId(writer, contact.group_a);
+    WriteId(writer, contact.group_b);
     WriteId(writer, contact.shape_a);
     WriteId(writer, contact.shape_b);
     WriteVec3(writer, contact.normal);
@@ -180,6 +198,8 @@ Contact ReadContact(StateReader& reader) {
     Contact contact;
     contact.body_a = ReadId(reader);
     contact.body_b = ReadId(reader);
+    contact.group_a = ReadId(reader);
+    contact.group_b = ReadId(reader);
     contact.shape_a = ReadId(reader);
     contact.shape_b = ReadId(reader);
     contact.normal = ClampVec(ReadVec3(reader), 2);
@@ -193,26 +213,38 @@ Contact ReadContact(StateReader& reader) {
 }
 
 bool IsConsistent(const SparseSet<BodyId, Body>& bodies,
+                  const SparseSet<ShapeGroupId, ShapeGroup>& groups,
                   const SparseSet<ShapeId, Shape>& shapes,
                   const Vec<Contact>& contacts) {
-    uint32_t linked = 0;
+    uint32_t linked_groups = 0;
+    uint32_t linked_shapes = 0;
     for (uint32_t i = 0; i < bodies.size(); i++) {
         BodyId body_id = bodies.entity_id(i);
-        uint32_t steps = 0;
-        for (ShapeId id = bodies.get(body_id).first_shape; id != INVALID_ID;
-             id = shapes.get(id).next_shape) {
-            if (!shapes.contains(id) || shapes.get(id).body != body_id || ++steps > shapes.size()) {
+        for (ShapeGroupId group_id = bodies.get(body_id).first_group; group_id != INVALID_ID;
+             group_id = groups.get(group_id).next_group) {
+            if (!groups.contains(group_id) || groups.get(group_id).body != body_id ||
+                ++linked_groups > groups.size()) {
                 return false;
             }
-            linked++;
+            for (ShapeId id = groups.get(group_id).first_shape; id != INVALID_ID;
+                 id = shapes.get(id).next_shape) {
+                if (!shapes.contains(id) || shapes.get(id).group != group_id ||
+                    shapes.get(id).body != body_id || ++linked_shapes > shapes.size()) {
+                    return false;
+                }
+            }
         }
     }
-    if (linked != shapes.size()) {
+    if (linked_groups != groups.size() || linked_shapes != shapes.size()) {
         return false;
     }
+    auto owns = [&](BodyId body, ShapeGroupId group, ShapeId shape) {
+        return shapes.contains(shape) && shapes.get(shape).group == group &&
+               shapes.get(shape).body == body;
+    };
     for (const Contact& contact : contacts) {
-        if (!bodies.contains(contact.body_a) || !bodies.contains(contact.body_b) ||
-            !shapes.contains(contact.shape_a) || !shapes.contains(contact.shape_b)) {
+        if (!owns(contact.body_a, contact.group_a, contact.shape_a) ||
+            !owns(contact.body_b, contact.group_b, contact.shape_b)) {
             return false;
         }
     }
@@ -223,6 +255,8 @@ ContactEvent MakeEvent(const Contact& contact) {
     ContactEvent event;
     event.body_a = contact.body_a;
     event.body_b = contact.body_b;
+    event.group_a = contact.group_a;
+    event.group_b = contact.group_b;
     event.shape_a = contact.shape_a;
     event.shape_b = contact.shape_b;
     event.is_trigger = contact.is_trigger;
@@ -249,13 +283,10 @@ Shape MakeShape(const ShapeDef& def) {
     shape.height = clamp(def.height, shape.radius * 2, Unit{MAX_SHAPE_SIZE});
     shape.friction = def.friction < ZERO ? ZERO : def.friction;
     shape.restitution = clamp(def.restitution, ZERO, ONE);
-    shape.layer = def.layer;
-    shape.mask = def.mask;
-    shape.is_trigger = def.is_trigger;
     return shape;
 }
 
-bool LayersMatch(const Shape& a, const Shape& b) {
+bool LayersMatch(const ShapeGroup& a, const ShapeGroup& b) {
     return (a.mask & b.layer) != 0 || (b.mask & a.layer) != 0;
 }
 
@@ -343,16 +374,28 @@ void World::DestroyBody(BodyId id) {
         return;
     }
     WakeTouching(id);
-    ShapeId shape = _bodies.get(id).first_shape;
-    while (shape != INVALID_ID) {
-        ShapeId next = _shapes.get(shape).next_shape;
-        _shapes.remove(shape);
-        shape = next;
+    ShapeGroupId group = _bodies.get(id).first_group;
+    while (group != INVALID_ID) {
+        ShapeGroup& current = _groups.get(group);
+        ShapeGroupId next = current.next_group;
+        RemoveGroupShapes(current);
+        _groups.remove(group);
+        group = next;
     }
     _bodies.remove(id);
 
     DropContacts(
         [id](const Contact& contact) { return contact.body_a == id || contact.body_b == id; });
+}
+
+void World::RemoveGroupShapes(ShapeGroup& group) {
+    ShapeId shape = group.first_shape;
+    while (shape != INVALID_ID) {
+        ShapeId next = _shapes.get(shape).next_shape;
+        _shapes.remove(shape);
+        shape = next;
+    }
+    group.first_shape = INVALID_ID;
 }
 
 template <typename Match> void World::DropContacts(Match match) {
@@ -410,19 +453,124 @@ uint32_t World::BodyCount() const {
     return _bodies.active_size();
 }
 
-ShapeId World::AddShape(BodyId body_id, const ShapeDef& def) {
-    if (!_bodies.contains(body_id)) {
+ShapeGroupId World::AddShapeGroup(BodyId body, const ShapeGroupDef& def) {
+    if (!_bodies.contains(body)) {
         return INVALID_ID;
     }
-    Shape shape = MakeShape(def);
-    shape.body = body_id;
+    ShapeGroup group;
+    group.body = body;
+    group.next_group = _bodies.get(body).first_group;
+    group.layer = def.layer;
+    group.mask = def.mask;
+    group.is_trigger = def.is_trigger;
+    group.enabled = def.enabled;
+    ShapeGroupId id = _groups.insert(group);
+    if (id != INVALID_ID) {
+        _bodies.get(body).first_group = id;
+    }
+    return id;
+}
 
-    WakeTouching(body_id);
-    Body& body = _bodies.get(body_id);
-    shape.next_shape = body.first_shape;
+void World::RemoveShapeGroup(ShapeGroupId id) {
+    if (!_groups.contains(id)) {
+        return;
+    }
+    ShapeGroup& group = _groups.get(id);
+    WakeTouching(group.body);
+    RemoveGroupShapes(group);
+    Body& body = _bodies.get(group.body);
+    if (body.first_group == id) {
+        body.first_group = group.next_group;
+    } else {
+        ShapeGroupId previous = body.first_group;
+        while (_groups.get(previous).next_group != id) {
+            previous = _groups.get(previous).next_group;
+        }
+        _groups.get(previous).next_group = group.next_group;
+    }
+    _groups.remove(id);
+
+    DropContacts(
+        [id](const Contact& contact) { return contact.group_a == id || contact.group_b == id; });
+}
+
+bool World::IsValidShapeGroup(ShapeGroupId id) const {
+    return _groups.contains(id);
+}
+
+const ShapeGroup& World::GetShapeGroup(ShapeGroupId id) const {
+    return _groups.get(id);
+}
+
+GroupList World::BodyGroups(BodyId body) const {
+    return GroupList(this, _bodies.contains(body) ? _bodies.get(body).first_group : INVALID_ID);
+}
+
+void World::SetGroupFilter(ShapeGroupId id, uint32_t layer, uint32_t mask, bool is_trigger) {
+    if (!_groups.contains(id)) {
+        return;
+    }
+    ShapeGroup& group = _groups.get(id);
+    if (group.layer == layer && group.mask == mask && group.is_trigger == is_trigger) {
+        return;
+    }
+    group.layer = layer;
+    group.mask = mask;
+    group.is_trigger = is_trigger;
+    WakeTouching(group.body);
+    WakeOverlapping(id);
+    DropContacts([this, id](const Contact& contact) {
+        if (contact.group_a != id && contact.group_b != id) {
+            return false;
+        }
+        const ShapeGroup& changed = _groups.get(id);
+        const ShapeGroup& other =
+            _groups.get(contact.group_a == id ? contact.group_b : contact.group_a);
+        return !LayersMatch(changed, other) ||
+               contact.is_trigger != (changed.is_trigger || other.is_trigger);
+    });
+}
+
+void World::SetGroupEnabled(ShapeGroupId id, bool enabled) {
+    if (!_groups.contains(id) || _groups.get(id).enabled == enabled) {
+        return;
+    }
+    _groups.get(id).enabled = enabled;
+    WakeTouching(_groups.get(id).body);
+    if (enabled) {
+        WakeOverlapping(id);
+    } else {
+        DropContacts([id](const Contact& contact) {
+            return contact.group_a == id || contact.group_b == id;
+        });
+    }
+}
+
+ShapeId World::AddShape(BodyId body, const ShapeDef& def) {
+    if (!_bodies.contains(body)) {
+        return INVALID_ID;
+    }
+    ShapeGroupId oldest = INVALID_ID;
+    for (ShapeGroupId group : BodyGroups(body)) {
+        oldest = group;
+    }
+    return AddGroupShape(oldest == INVALID_ID ? AddShapeGroup(body) : oldest, def);
+}
+
+ShapeId World::AddGroupShape(ShapeGroupId group_id, const ShapeDef& def) {
+    if (!_groups.contains(group_id)) {
+        return INVALID_ID;
+    }
+    ShapeGroup& group = _groups.get(group_id);
+    Shape shape = MakeShape(def);
+    shape.body = group.body;
+    shape.group = group_id;
+    shape.next_shape = group.first_shape;
+
+    WakeTouching(group.body);
     ShapeId id = _shapes.insert(shape);
     if (id != INVALID_ID) {
-        body.first_shape = id;
+        group.first_shape = id;
     }
     return id;
 }
@@ -431,13 +579,13 @@ void World::RemoveShape(ShapeId id) {
     if (!_shapes.contains(id)) {
         return;
     }
-    WakeTouching(_shapes.get(id).body);
     const Shape& shape = _shapes.get(id);
-    Body& body = _bodies.get(shape.body);
-    if (body.first_shape == id) {
-        body.first_shape = shape.next_shape;
+    WakeTouching(shape.body);
+    ShapeGroup& group = _groups.get(shape.group);
+    if (group.first_shape == id) {
+        group.first_shape = shape.next_shape;
     } else {
-        ShapeId previous = body.first_shape;
+        ShapeId previous = group.first_shape;
         while (_shapes.get(previous).next_shape != id) {
             previous = _shapes.get(previous).next_shape;
         }
@@ -454,20 +602,70 @@ bool World::IsValidShape(ShapeId id) const {
 }
 
 ShapeList World::BodyShapes(BodyId body) const {
-    return ShapeList(this, _bodies.contains(body) ? _bodies.get(body).first_shape : INVALID_ID);
+    return ShapeList(
+        this, _bodies.contains(body) ? _bodies.get(body).first_group : INVALID_ID, true);
 }
 
-ShapeList::ShapeList(const World* world, ShapeId first) : _world(world), _first(first) {}
+ShapeList World::GroupShapes(ShapeGroupId group) const {
+    return ShapeList(this, _groups.contains(group) ? group : INVALID_ID, false);
+}
 
-ShapeList::Iterator ShapeList::begin() const {
+GroupList::GroupList(const World* world, ShapeGroupId first) : _world(world), _first(first) {}
+
+GroupList::Iterator GroupList::begin() const {
     return Iterator(_world, _first);
 }
 
-ShapeList::Iterator ShapeList::end() const {
+GroupList::Iterator GroupList::end() const {
     return Iterator(_world, INVALID_ID);
 }
 
-ShapeList::Iterator::Iterator(const World* world, ShapeId id) : _world(world), _id(id) {}
+GroupList::Iterator::Iterator(const World* world, ShapeGroupId id) : _world(world), _id(id) {}
+
+ShapeGroupId GroupList::Iterator::operator*() const {
+    return _id;
+}
+
+GroupList::Iterator& GroupList::Iterator::operator++() {
+    _id = _world->GetShapeGroup(_id).next_group;
+    return *this;
+}
+
+GroupList::Iterator GroupList::Iterator::operator++(int) {
+    Iterator previous = *this;
+    ++*this;
+    return previous;
+}
+
+bool GroupList::Iterator::operator==(const Iterator& other) const {
+    return _id == other._id;
+}
+
+ShapeList::ShapeList(const World* world, ShapeGroupId first, bool whole_body)
+    : _world(world), _first(first), _whole_body(whole_body) {}
+
+ShapeList::Iterator ShapeList::begin() const {
+    return Iterator(_world, _first, _whole_body);
+}
+
+ShapeList::Iterator ShapeList::end() const {
+    return Iterator(_world, INVALID_ID, false);
+}
+
+ShapeList::Iterator::Iterator(const World* world, ShapeGroupId group, bool whole_body)
+    : _world(world), _group(group), _whole_body(whole_body) {
+    _id = group == INVALID_ID ? INVALID_ID : world->GetShapeGroup(group).first_shape;
+    SkipEmptyGroups();
+}
+
+void ShapeList::Iterator::SkipEmptyGroups() {
+    while (_whole_body && _id == INVALID_ID && _group != INVALID_ID) {
+        _group = _world->GetShapeGroup(_group).next_group;
+        if (_group != INVALID_ID) {
+            _id = _world->GetShapeGroup(_group).first_shape;
+        }
+    }
+}
 
 ShapeId ShapeList::Iterator::operator*() const {
     return _id;
@@ -475,6 +673,7 @@ ShapeId ShapeList::Iterator::operator*() const {
 
 ShapeList::Iterator& ShapeList::Iterator::operator++() {
     _id = _world->GetShape(_id).next_shape;
+    SkipEmptyGroups();
     return *this;
 }
 
@@ -496,36 +695,19 @@ const Shape& World::GetShape(ShapeId id) const {
     return _shapes.get(id);
 }
 
-void World::SetShapeFilter(ShapeId id, uint32_t layer, uint32_t mask, bool is_trigger) {
-    if (!_shapes.contains(id)) {
+void World::WakeOverlapping(ShapeGroupId id) {
+    const ShapeGroup& group = _groups.get(id);
+    if (group.first_shape == INVALID_ID) {
         return;
     }
-    Shape& shape = _shapes.get(id);
-    if (shape.layer == layer && shape.mask == mask && shape.is_trigger == is_trigger) {
-        return;
+    const Body& body = _bodies.get(group.body);
+    AABB bounds = ComputeAABB(MakeWorldShape(_shapes.get(group.first_shape), body));
+    for (ShapeId shape : GroupShapes(id)) {
+        bounds = Algo::UnionAABB(bounds, ComputeAABB(MakeWorldShape(_shapes.get(shape), body)));
     }
-    shape.layer = layer;
-    shape.mask = mask;
-    shape.is_trigger = is_trigger;
-    WakeTouching(shape.body);
-    WakeOverlapping(id);
-    DropContacts([this, id](const Contact& contact) {
-        if (contact.shape_a != id && contact.shape_b != id) {
-            return false;
-        }
-        const Shape& changed = _shapes.get(id);
-        const Shape& other = _shapes.get(contact.shape_a == id ? contact.shape_b : contact.shape_a);
-        return !LayersMatch(changed, other) ||
-               contact.is_trigger != (changed.is_trigger || other.is_trigger);
-    });
-}
-
-void World::WakeOverlapping(ShapeId id) {
-    const Shape& shape = _shapes.get(id);
     QueryFilter filter;
     filter.include_triggers = true;
-    filter.exclude_body = shape.body;
-    AABB bounds = ComputeAABB(MakeWorldShape(shape, _bodies.get(shape.body)));
+    filter.exclude_body = group.body;
     VisitShapes(bounds, filter, Anywhere, [this](const WorldShape&, const Shape& other) {
         WakeBody(other.body);
     });
@@ -560,6 +742,7 @@ void World::Save(Vec<uint8_t>& out) const {
     writer.Write(SAVE_VERSION);
     WriteVec3(writer, _def.gravity);
     _bodies.write(writer, WriteBody);
+    _groups.write(writer, WriteGroup);
     _shapes.write(writer, WriteShape);
     writer.Write(_contacts.size());
     for (const Contact& contact : _contacts) {
@@ -569,6 +752,8 @@ void World::Save(Vec<uint8_t>& out) const {
     for (const ContactEvent& event : _pending_ends) {
         WriteId(writer, event.body_a);
         WriteId(writer, event.body_b);
+        WriteId(writer, event.group_a);
+        WriteId(writer, event.group_b);
         WriteId(writer, event.shape_a);
         WriteId(writer, event.shape_b);
         writer.Write(event.is_trigger ? 1 : 0);
@@ -588,8 +773,10 @@ bool World::Load(std::span<const uint8_t> data) {
     }
     Vec3 gravity = ReadVec3(reader);
     SparseSet<BodyId, Body> bodies;
+    SparseSet<ShapeGroupId, ShapeGroup> groups;
     SparseSet<ShapeId, Shape> shapes;
-    if (!bodies.read(reader, ReadBody) || !shapes.read(reader, ReadShape)) {
+    if (!bodies.read(reader, ReadBody) || !groups.read(reader, ReadGroup) ||
+        !shapes.read(reader, ReadShape)) {
         return false;
     }
     Vec<Contact> contacts;
@@ -603,17 +790,20 @@ bool World::Load(std::span<const uint8_t> data) {
         ContactEvent event;
         event.body_a = ReadId(reader);
         event.body_b = ReadId(reader);
+        event.group_a = ReadId(reader);
+        event.group_b = ReadId(reader);
         event.shape_a = ReadId(reader);
         event.shape_b = ReadId(reader);
         event.is_trigger = reader.ReadCount(1) != 0;
         pending_ends.push_back(event);
     }
-    if (reader.Failed() || !reader.AtEnd() || !IsConsistent(bodies, shapes, contacts)) {
+    if (reader.Failed() || !reader.AtEnd() || !IsConsistent(bodies, groups, shapes, contacts)) {
         return false;
     }
 
     _def.gravity = ClampVec(gravity, MAX_SPEED);
     _bodies = bodies;
+    _groups = groups;
     _shapes = shapes;
     _contacts = contacts;
     _pending_ends = pending_ends;
@@ -771,44 +961,55 @@ World::WorldShape World::MakeWorldShape(const Shape& shape, const Body& body) co
 void World::BuildProxies() {
     _proxies.clear();
     _world_shapes.clear();
-    const uint32_t count = _shapes.active_size();
+    _shape_bounds.clear();
+    _shape_proxies.clear();
+    const uint32_t count = _groups.active_size();
+    const ShapeGroup* groups = _groups.begin();
     for (uint32_t i = 0; i < count; i++) {
-        ShapeId id = _shapes.entity_id(i);
-        const Shape& shape = _shapes.get(id);
-        const Body& body = _bodies.get(shape.body);
-
-        WorldShape world = MakeWorldShape(shape, body);
-        world.id = id;
-
+        const ShapeGroup& group = groups[i];
+        if (!group.enabled || group.first_shape == INVALID_ID) {
+            continue;
+        }
+        const Body& body = _bodies.get(group.body);
         Proxy proxy;
-        proxy.body = shape.body;
-        proxy.shape = id;
-        proxy.layer = shape.layer;
-        proxy.mask = shape.mask;
-        proxy.world_shape = _world_shapes.size();
+        proxy.body = group.body;
+        proxy.group = _groups.entity_id(i);
+        proxy.layer = group.layer;
+        proxy.mask = group.mask;
+        proxy.first_shape = _world_shapes.size();
         proxy.body_type = body.type;
         proxy.is_awake = body.IsAwakeDynamic() || body.type == BodyType::Kinematic;
-        proxy.is_trigger = shape.is_trigger;
-        proxy.bounds = ComputeAABB(world);
-        _world_shapes.push_back(world);
+        proxy.is_trigger = group.is_trigger;
+        for (ShapeId id = group.first_shape; id != INVALID_ID; id = _shapes.get(id).next_shape) {
+            WorldShape world = MakeWorldShape(_shapes.get(id), body);
+            world.id = id;
+            AABB bounds = ComputeAABB(world);
+            proxy.bounds = proxy.shape_count == 0 ? bounds : Algo::UnionAABB(proxy.bounds, bounds);
+            proxy.shape_count++;
+            _world_shapes.push_back(world);
+            _shape_bounds.push_back(bounds);
+            _shape_proxies.push_back(_proxies.size());
+        }
         _proxies.push_back(proxy);
     }
 }
 
 void World::SortSweepOrder() {
     const uint32_t count = _proxies.size();
-    if (_sweep_order.size() != count) {
-        _sweep_order.clear();
-        for (uint32_t i = 0; i < count; i++) {
-            _sweep_order.push_back(i);
-        }
-    }
-
     auto before = [this](uint32_t a, uint32_t b) {
         Unit min_a = _proxies[a].bounds.min.x;
         Unit min_b = _proxies[b].bounds.min.x;
         return min_a < min_b || (min_a == min_b && a < b);
     };
+
+    if (_sweep_order.size() != count) {
+        _sweep_order.clear();
+        for (uint32_t i = 0; i < count; i++) {
+            _sweep_order.push_back(i);
+        }
+        std::sort(_sweep_order.begin(), _sweep_order.end(), before);
+        return;
+    }
 
     for (uint32_t i = 1; i < count; i++) {
         uint32_t index = _sweep_order[i];
@@ -823,6 +1024,7 @@ void World::SortSweepOrder() {
 
 void World::FindPairs() {
     _pairs.clear();
+    _pair_shapes.clear();
     const uint32_t count = _sweep_order.size();
     for (uint32_t i = 0; i < count; i++) {
         const Proxy& a = _proxies[_sweep_order[i]];
@@ -838,13 +1040,41 @@ void World::FindPairs() {
                 !Algo::OverlapAABB(a.bounds, b.bounds)) {
                 continue;
             }
-            uint64_t first = _sweep_order[i];
-            uint64_t second = _sweep_order[j];
-            bool a_first = a.shape < b.shape;
-            _pairs.push_back(PairKey(a.shape, b.shape));
-            _pair_proxies.push_back(a_first ? (first << 32) | second : (second << 32) | first);
+            FindShapePairs(_sweep_order[i], _sweep_order[j]);
         }
     }
+}
+
+void World::FindShapePairs(uint32_t first, uint32_t second) {
+    const Proxy& a = _proxies[first];
+    const Proxy& b = _proxies[second];
+    if (a.shape_count == 1 && b.shape_count == 1) {
+        AddPair(a.first_shape, b.first_shape);
+        return;
+    }
+    _candidates.clear();
+    for (uint32_t k = b.first_shape; k < b.first_shape + b.shape_count; k++) {
+        if (Algo::OverlapAABB(_shape_bounds[k], a.bounds)) {
+            _candidates.push_back(k);
+        }
+    }
+    for (uint32_t k = a.first_shape; k < a.first_shape + a.shape_count; k++) {
+        if (!Algo::OverlapAABB(_shape_bounds[k], b.bounds)) {
+            continue;
+        }
+        for (uint32_t other : _candidates) {
+            if (Algo::OverlapAABB(_shape_bounds[k], _shape_bounds[other])) {
+                AddPair(k, other);
+            }
+        }
+    }
+}
+
+void World::AddPair(uint32_t a, uint32_t b) {
+    ShapeId shape_a = _world_shapes[a].id;
+    ShapeId shape_b = _world_shapes[b].id;
+    _pairs.push_back(PairKey(shape_a, shape_b));
+    _pair_shapes.push_back(shape_a < shape_b ? (uint64_t(a) << 32) | b : (uint64_t(b) << 32) | a);
 }
 
 static constexpr uint8_t TypePair(ShapeType a, ShapeType b) {
@@ -936,8 +1166,6 @@ Unit World::Thickness(const WorldShape& shape) {
 void World::FindContacts() {
     BuildProxies();
     SortSweepOrder();
-    _pairs.clear();
-    _pair_proxies.clear();
     FindPairs();
 
     _pair_order.resize(_pairs.size());
@@ -948,7 +1176,7 @@ void World::FindContacts() {
         return _pairs[a] < _pairs[b];
     });
 
-    _previous_contacts = _contacts;
+    std::swap(_previous_contacts, _contacts);
     _contacts.clear();
     uint32_t previous = 0;
     for (uint32_t index : _pair_order) {
@@ -962,9 +1190,10 @@ void World::FindContacts() {
                 ? &_previous_contacts[previous]
                 : nullptr;
 
-        uint64_t proxies = _pair_proxies[index];
-        const Proxy& a = _proxies[uint32_t(proxies >> 32)];
-        const Proxy& b = _proxies[uint32_t(proxies)];
+        const uint32_t shape_a = uint32_t(_pair_shapes[index] >> 32);
+        const uint32_t shape_b = uint32_t(_pair_shapes[index]);
+        const Proxy& a = _proxies[_shape_proxies[shape_a]];
+        const Proxy& b = _proxies[_shape_proxies[shape_b]];
         if (!a.is_awake && !b.is_awake) {
             if (last) {
                 _contacts.push_back(*last);
@@ -973,15 +1202,17 @@ void World::FindContacts() {
         }
 
         CollisionResult result =
-            Collide(_world_shapes[a.world_shape], _world_shapes[b.world_shape], IsPlanar());
+            Collide(_world_shapes[shape_a], _world_shapes[shape_b], IsPlanar());
         if (!result.hit) {
             continue;
         }
         Contact contact;
         contact.body_a = a.body;
         contact.body_b = b.body;
-        contact.shape_a = a.shape;
-        contact.shape_b = b.shape;
+        contact.group_a = a.group;
+        contact.group_b = b.group;
+        contact.shape_a = _world_shapes[shape_a].id;
+        contact.shape_b = _world_shapes[shape_b].id;
         contact.normal = result.normal;
         contact.point = result.point;
         contact.depth = result.depth;
@@ -1158,6 +1389,20 @@ World::MakeQueryShape(const ShapeDef& def, const Vec3& position, const Mat3& rot
     return MakeWorldShape(MakeShape(def), body);
 }
 
+template <typename Visit>
+void World::VisitBodyShapes(BodyId id, bool solid_only, Visit&& visit) const {
+    for (ShapeGroupId group_id : BodyGroups(id)) {
+        const ShapeGroup& group = _groups.get(group_id);
+        if (!group.enabled || (solid_only && group.is_trigger)) {
+            continue;
+        }
+        for (ShapeId shape = group.first_shape; shape != INVALID_ID;
+             shape = _shapes.get(shape).next_shape) {
+            visit(_shapes.get(shape));
+        }
+    }
+}
+
 template <typename Accept, typename Visit>
 void World::VisitShapes(const AABB& bounds,
                         const QueryFilter& filter,
@@ -1167,8 +1412,7 @@ void World::VisitShapes(const AABB& bounds,
     const Shape* shapes = _shapes.begin();
     for (uint32_t i = 0; i < count; i++) {
         const Shape& shape = shapes[i];
-        if ((shape.layer & filter.mask) == 0 || shape.body == filter.exclude_body ||
-            (shape.is_trigger && !filter.include_triggers)) {
+        if (shape.body == filter.exclude_body) {
             continue;
         }
         const Body& body = _bodies.get(shape.body);
@@ -1179,8 +1423,12 @@ void World::VisitShapes(const AABB& bounds,
                      : shape.type == ShapeType::Box
                          ? shape.half_extents.x + shape.half_extents.y + shape.half_extents.z
                          : shape.height / Unit{2};
-        if (!Algo::OverlapAABB(AABB{center - reach, center + reach}, bounds) ||
-            !accept(center, reach)) {
+        if (!Algo::OverlapAABB(AABB{center - reach, center + reach}, bounds)) {
+            continue;
+        }
+        const ShapeGroup& group = _groups.get(shape.group);
+        if (!group.enabled || (group.layer & filter.mask) == 0 ||
+            (group.is_trigger && !filter.include_triggers) || !accept(center, reach)) {
             continue;
         }
         WorldShape world = MakeWorldShape(shape, body);
@@ -1215,6 +1463,7 @@ bool World::RayCast(const Vec3& from,
         }
         found = true;
         hit.body = shape.body;
+        hit.group = shape.group;
         hit.shape = target.id;
         hit.point = result.point;
         hit.normal = result.normal;
@@ -1306,6 +1555,7 @@ bool World::CastWorldShape(const WorldShape& query,
         }
         found = true;
         hit.body = target_shape.body;
+        hit.group = target_shape.group;
         hit.shape = target.id;
         hit.point = contact.point;
         hit.normal = Negate(contact.normal);
@@ -1322,18 +1572,14 @@ bool World::CastBody(BodyId id,
     Body moved = _bodies.get(id);
     moved.position = position;
     bool found = false;
-    for (ShapeId shape = moved.first_shape; shape != INVALID_ID;
-         shape = _shapes.get(shape).next_shape) {
-        if (_shapes.get(shape).is_trigger) {
-            continue;
-        }
+    VisitBodyShapes(id, true, [&](const Shape& shape) {
         RayHit shape_hit;
-        if (CastWorldShape(MakeWorldShape(_shapes.get(shape), moved), motion, shape_hit, filter) &&
+        if (CastWorldShape(MakeWorldShape(shape, moved), motion, shape_hit, filter) &&
             (!found || Closer(shape_hit.fraction, shape_hit.shape, hit))) {
             hit = shape_hit;
             found = true;
         }
-    }
+    });
     return found;
 }
 
@@ -1341,24 +1587,20 @@ Vec3 World::Depenetrate(BodyId id, Vec3 position, Unit margin, const QueryFilter
     Body moved = _bodies.get(id);
     for (int pass = 0; pass < MAX_DEPENETRATION_PASSES; pass++) {
         bool pushed = false;
-        for (ShapeId shape = moved.first_shape; shape != INVALID_ID;
-             shape = _shapes.get(shape).next_shape) {
-            if (_shapes.get(shape).is_trigger) {
-                continue;
-            }
+        VisitBodyShapes(id, true, [&](const Shape& shape) {
             moved.position = position;
-            WorldShape query = MakeWorldShape(_shapes.get(shape), moved);
+            WorldShape query = MakeWorldShape(shape, moved);
             VisitShapes(
                 ComputeAABB(query), filter, Anywhere, [&](const WorldShape& target, const Shape&) {
                     CollisionResult result = Collide(query, target, IsPlanar());
                     if (result.hit) {
                         position -= result.normal * (result.depth + margin);
                         moved.position = position;
-                        query = MakeWorldShape(_shapes.get(shape), moved);
+                        query = MakeWorldShape(shape, moved);
                         pushed = true;
                     }
                 });
-        }
+        });
         if (!pushed) {
             break;
         }
@@ -1376,9 +1618,11 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
     QueryFilter filter;
     filter.mask = 0;
     filter.exclude_body = id;
-    for (ShapeId shape = _bodies.get(id).first_shape; shape != INVALID_ID;
-         shape = _shapes.get(shape).next_shape) {
-        filter.mask |= _shapes.get(shape).mask;
+    for (ShapeGroupId group : BodyGroups(id)) {
+        const ShapeGroup& state = _groups.get(group);
+        if (state.enabled && !state.is_trigger) {
+            filter.mask |= state.mask;
+        }
     }
 
     const Unit floor_cos = cosdeg(def.floor_max_angle);
@@ -1395,7 +1639,7 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
         }
         result.collisions++;
         _move_hits.push_back(
-            MoveHit{hit.body, hit.shape, hit.point, hit.normal, travel, remainder});
+            MoveHit{hit.body, hit.group, hit.shape, hit.point, hit.normal, travel, remainder});
         WakeBody(hit.body);
     };
     auto slide = [&](Vec3& v, const Vec3& normal) {
@@ -1468,21 +1712,23 @@ void World::DrawDebug() const {
     }
     const uint32_t flags = _debug_draw->flags;
 
-    for (const Body& body : _bodies) {
+    for (uint32_t i = 0; i < _bodies.active_size(); i++) {
+        const BodyId id = _bodies.entity_id(i);
+        const Body& body = _bodies.get(id);
         if (flags & DrawFlag_BodyOrigins) {
             _debug_draw->DrawBodyOrigin(body.position.AsFloat());
         }
         if (flags & DrawFlag_BodyAxes) {
             _debug_draw->DrawBodyAxes(body.position.AsFloat(), body.rotation.AsFloat());
         }
-        for (ShapeId id = body.first_shape; id != INVALID_ID; id = _shapes.get(id).next_shape) {
-            WorldShape world = MakeWorldShape(_shapes.get(id), body);
+        VisitBodyShapes(id, false, [&](const Shape& shape) {
+            WorldShape world = MakeWorldShape(shape, body);
             if (flags & DrawFlag_AABBs) {
                 AABB bounds = ComputeAABB(world);
                 _debug_draw->DrawAABB(bounds.min.AsFloat(), bounds.max.AsFloat());
             }
             if (!(flags & DrawFlag_Shapes)) {
-                continue;
+                return;
             }
             switch (world.type) {
             case ShapeType::Sphere:
@@ -1500,7 +1746,7 @@ void World::DrawDebug() const {
                                          static_cast<float>(world.capsule.radius));
                 break;
             }
-        }
+        });
     }
 
     if (flags & DrawFlag_Contacts) {
