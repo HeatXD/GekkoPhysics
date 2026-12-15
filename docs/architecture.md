@@ -55,3 +55,27 @@ flowchart LR
 ```
 
 `Load` checks counts, ids, links and limits into temporaries first and changes nothing when the data is not a valid save.
+
+## Files
+
+| File | Holds |
+| --- | --- |
+| `include/gekkophysics.h` | The one header to include. |
+| `include/gekko_defs.h` | Ids, limits, defs, bodies, shapes, contacts and query results. |
+| `include/gekko_world.h` | `World`, `GroupList` and `ShapeList`. |
+| `include/gekko_math.h` | `Unit`, `Vec3`, `Mat3` and fixed point helpers. |
+| `include/gekko_shapes.h`, `gekko_algo.h` | Shape geometry and the collision, cast and bounds functions. |
+| `include/gekko_vec.h`, `gekko_stream.h`, `gekko_sparse_set.h` | Containers and the save reader and writer, all included by `gekko_ds.h`. |
+| `include/gekko_workers.h`, `gekko_debug_draw.h` | The worker pool and the debug draw interface. |
+| `src/gekko_world_internal.h` | Helpers shared by the world sources. |
+| `src/gekko_world.cpp` | Creating and removing bodies, groups and shapes. |
+| `src/gekko_step.cpp` | The step, integration and sleep. |
+| `src/gekko_broadphase.cpp` | Proxies, the grid and pairs. |
+| `src/gekko_contacts.cpp` | Narrowphase, contacts and events. |
+| `src/gekko_solver.cpp` | Islands and the velocity and position solver. |
+| `src/gekko_save.cpp` | Save, load and checksum. |
+| `src/gekko_queries.cpp` | Ray casts, shape casts and overlaps. |
+| `src/gekko_character.cpp` | `MoveAndSlide`. |
+| `src/gekko_debug_draw.cpp` | `DrawDebug`. |
+| `src/gekko_algo.cpp`, `gekko_algo_casts.cpp` | Collisions and bounds, ray casts and sweeps. |
+| `src/gekko_workers.cpp` | The worker pool. |
