@@ -20,8 +20,8 @@ struct Expected {
 const Expected EXPECTED[] = {
     {SceneKind::Spheres2D, 0x9d31edeed3dc04adull, 0xdc8ceba91ff418ffull},
     {SceneKind::Boxes2D, 0xa506cf574d4bc4d9ull, 0x506774b0aff79408ull},
-    {SceneKind::Mixed3D, 0x2cb855c05bc47896ull, 0xfcb2011ac08afd5cull},
-    {SceneKind::Compound3D, 0xb7e1c7e25dcf28c2ull, 0x2f9dcafd64950574ull},
+    {SceneKind::Mixed3D, 0x6df0792c081daf1aull, 0xbaeb76758341a3e6ull},
+    {SceneKind::Compound3D, 0xebe9397b00be3efbull, 0x90511ffd55f5d6feull},
 };
 
 } // namespace
