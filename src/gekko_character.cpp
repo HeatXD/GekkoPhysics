@@ -1,5 +1,7 @@
 #include "gekko_world_internal.h"
 
+#include <algorithm>
+
 namespace GekkoPhysics {
 namespace {
 const int MAX_DEPENETRATION_PASSES = 4;
@@ -85,13 +87,15 @@ MoveResult World::MoveAndSlide(BodyId id, const Vec3& velocity, const MoveDef& d
     };
     auto slide = [&](Vec3& v, const Vec3& normal) {
         Unit into = v.Dot(normal);
+        Unit rose = std::max(v.Dot(def.up), ZERO);
         if (into < ZERO) {
             v -= normal * into;
         }
         Unit facing = normal.Dot(def.up);
         Unit rise = v.Dot(def.up);
-        if (facing < floor_cos && facing > ZERO - floor_cos && rise > ZERO) {
-            v -= def.up * rise;
+        // A wall is not climbed, but a jump along it goes on.
+        if (facing < floor_cos && facing > ZERO - floor_cos && rise > rose) {
+            v -= def.up * (rise - rose);
         }
     };
 
