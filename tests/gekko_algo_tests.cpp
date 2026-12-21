@@ -359,4 +359,56 @@ TEST_SUITE("Collision: Capsule vs Capsule") {
         CHECK(r.hit);
         CHECK(r.depth == UF(1, 2));
     }
+
+    TEST_CASE("short crossed capsules overlap") {
+        for (int cm : {1, 2, 3, 5, 10}) {
+            CAPTURE(cm);
+            Unit half = UF(cm, 200);
+            Capsule a;
+            a.start = Vec3(-half, U(0), U(0));
+            a.end = Vec3(half, U(0), U(0));
+            a.radius = UF(1, 200);
+            Capsule b;
+            b.start = Vec3(U(0), UF(3, 1000), -half);
+            b.end = Vec3(U(0), UF(3, 1000), half);
+            b.radius = UF(1, 200);
+            // dist = 0.003, sum radii = 0.01 => hit
+            CHECK(Algo::CollideCapsules(a, b).hit);
+        }
+    }
+}
+
+// ============================================================================
+// Closest points on segments
+// ============================================================================
+
+TEST_SUITE("Closest points on segments") {
+    const Unit TOLERANCE = UF(1, 10000);
+
+    TEST_CASE("crossed segments meet in the middle at any length") {
+        // up to the longest capsule, near the origin and at the coordinate limit
+        for (Unit half : {UF(1, 200), UF(1, 40), UF(1, 20), U(1), U(1024)}) {
+            for (int far : {0, 1 << 20}) {
+                CAPTURE(half.raw_value());
+                CAPTURE(far);
+                Vec3 at(U(far), U(far), U(far));
+                Vec3 up(U(0), UF(1, 100), U(0));
+                Vec3 out1, out2;
+                Algo::ClosestPointsBetweenSegments(at - Vec3(half, U(0), U(0)),
+                                                   at + Vec3(half, U(0), U(0)),
+                                                   at + up - Vec3(U(0), U(0), half),
+                                                   at + up + Vec3(U(0), U(0), half),
+                                                   out1,
+                                                   out2);
+                CHECK(length(out1 - at) <= TOLERANCE);
+                CHECK(length(out2 - at - up) <= TOLERANCE);
+            }
+        }
+    }
+
+    TEST_CASE("point beside a short segment") {
+        Vec3 end(UF(3, 1000), UF(4, 1000), U(0));
+        Vec3 closest = Algo::ClosestPointOnSegment(end * UF(1, 4), Vec3(), end);
+        CHECK(length(closest - end * UF(1, 4)) <= TOLERANCE);
+    }
 }

@@ -3,16 +3,33 @@
 namespace GekkoPhysics {
 namespace {
 const Unit MIN_AXIS_LENGTH = Unit{1} / Unit{1000};
+
+// Dot product keeping all 32 fraction bits; Dot rounds to 16, too coarse for short segments.
+Wide WideDot(const Vec3& a, const Vec3& b) {
+    return Wide(a.x.raw_value()) * Wide(b.x.raw_value()) +
+           Wide(a.y.raw_value()) * Wide(b.y.raw_value()) +
+           Wide(a.z.raw_value()) * Wide(b.z.raw_value());
+}
+
+// num / den clamped to [0, 1] and rounded to the nearest unit; den must be positive.
+Unit ClampedRatio(Wide num, Wide den) {
+    if (num <= Wide(0)) {
+        return Unit{0};
+    }
+    if (num >= den) {
+        return Unit{1};
+    }
+    return Unit::from_raw_value(int64_t(((num << 16) + den / Wide(2)) / den));
+}
 } // namespace
 
 Vec3 Algo::ClosestPointOnSegment(const Vec3& point, const Vec3& seg_start, const Vec3& seg_end) {
     Vec3 segment_dir = seg_end - seg_start;
-    Unit segment_len_sq = segment_dir.Dot(segment_dir);
-    if (segment_len_sq == Unit{0})
+    if (segment_dir == Vec3())
         return seg_start;
 
-    Unit t = (point - seg_start).Dot(segment_dir) / segment_len_sq;
-    t = clamp(t, Unit{0}, Unit{1});
+    Unit t =
+        ClampedRatio(WideDot(point - seg_start, segment_dir), WideDot(segment_dir, segment_dir));
     return seg_start + segment_dir * t;
 }
 
@@ -26,11 +43,12 @@ void Algo::ClosestPointsBetweenSegments(const Vec3& s1_start,
     Vec3 dir2 = s2_end - s2_start;
     Vec3 offset = s1_start - s2_start;
 
-    Unit len_sq1 = dir1.Dot(dir1);
-    Unit len_sq2 = dir2.Dot(dir2);
-    Unit dot_dir2_offset = dir2.Dot(offset);
+    const Wide zero(0);
+    Wide len_sq1 = WideDot(dir1, dir1);
+    Wide len_sq2 = WideDot(dir2, dir2);
+    Wide dot_dir2_offset = WideDot(dir2, offset);
 
-    if (len_sq1 == Unit{0} && len_sq2 == Unit{0}) {
+    if (len_sq1 == zero && len_sq2 == zero) {
         out1 = s1_start;
         out2 = s2_start;
         return;
@@ -38,34 +56,33 @@ void Algo::ClosestPointsBetweenSegments(const Vec3& s1_start,
 
     Unit param1, param2;
 
-    if (len_sq1 == Unit{0}) {
+    if (len_sq1 == zero) {
         param1 = Unit{0};
-        param2 = clamp(dot_dir2_offset / len_sq2, Unit{0}, Unit{1});
+        param2 = ClampedRatio(dot_dir2_offset, len_sq2);
     } else {
-        Unit dot_dir1_offset = dir1.Dot(offset);
-        if (len_sq2 == Unit{0}) {
+        Wide dot_dir1_offset = WideDot(dir1, offset);
+        if (len_sq2 == zero) {
             param2 = Unit{0};
-            param1 = clamp(-dot_dir1_offset / len_sq1, Unit{0}, Unit{1});
+            param1 = ClampedRatio(-dot_dir1_offset, len_sq1);
         } else {
-            Unit dot_dirs = dir1.Dot(dir2);
-            Unit denom = len_sq1 * len_sq2 - dot_dirs * dot_dirs;
+            Wide dot_dirs = WideDot(dir1, dir2);
+            Wide denom = len_sq1 * len_sq2 - dot_dirs * dot_dirs;
 
-            if (denom != Unit{0}) {
-                param1 = clamp((dot_dirs * dot_dir2_offset - dot_dir1_offset * len_sq2) / denom,
-                               Unit{0},
-                               Unit{1});
+            if (denom != zero) {
+                param1 =
+                    ClampedRatio(dot_dirs * dot_dir2_offset - dot_dir1_offset * len_sq2, denom);
             } else {
                 param1 = Unit{0};
             }
 
-            param2 = (dot_dirs * param1 + dot_dir2_offset) / len_sq2;
+            Wide num2 = dot_dirs * Wide(param1.raw_value()) + (dot_dir2_offset << 16);
+            Wide den2 = len_sq2 << 16;
+            param2 = ClampedRatio(num2, den2);
 
-            if (param2 < Unit{0}) {
-                param2 = Unit{0};
-                param1 = clamp(-dot_dir1_offset / len_sq1, Unit{0}, Unit{1});
-            } else if (param2 > Unit{1}) {
-                param2 = Unit{1};
-                param1 = clamp((dot_dirs - dot_dir1_offset) / len_sq1, Unit{0}, Unit{1});
+            if (num2 < zero) {
+                param1 = ClampedRatio(-dot_dir1_offset, len_sq1);
+            } else if (num2 > den2) {
+                param1 = ClampedRatio(dot_dirs - dot_dir1_offset, len_sq1);
             }
         }
     }
