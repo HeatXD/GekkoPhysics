@@ -112,6 +112,26 @@ TEST_SUITE("Character movement") {
         CHECK(walker.Position().z > Unit{3});
     }
 
+    TEST_CASE("a jump along a wall rises like one in the open") {
+        auto highest = [](Unit into_wall) {
+            World world = MakeWorld();
+            AddFloor(world);
+            AddStatic(world, V(Unit{2}, Unit{5}), V(HALF, Unit{5}, Unit{10}));
+            Walker walker{world, AddCharacter(world, V(Unit{0}, Unit{1}))};
+            walker.Walk(V(into_wall, Unit{0}), 60);
+            walker.velocity.y = Unit{6};
+            walker.last = MoveResult();
+            Unit top{0};
+            for (int i = 0; i < 60; i++) {
+                walker.Walk(V(into_wall, Unit{0}), 1);
+                top = std::max(top, walker.Position().y);
+            }
+            return top;
+        };
+        CHECK(highest(Unit{0}) > Fraction(3, 2));
+        CHECK(abs(highest(Unit{5}) - highest(Unit{0})) < Fraction(1, 20));
+    }
+
     TEST_CASE("gentle slopes are floor and steep slopes are walls") {
         World world = MakeWorld();
         AddFloor(world);
